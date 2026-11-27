@@ -1,0 +1,130 @@
+"""Non-sensitive settings and lazy access to required environment variables (4.3, 4.7).
+
+Required variables are checked lazily: `TEST_ENV` when settings are first loaded, each secret
+only when it is first required. Unit tests and `pytest --collect-only` need no variables (5.1).
+"""
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Final
+
+from dotenv import load_dotenv
+
+from config.environments import Environment, UnknownEnvironmentError, get_environment
+
+PROJECT_ROOT: Final = Path(__file__).resolve().parent.parent
+DOTENV_PATH: Final = PROJECT_ROOT / ".env"
+
+TEST_ENV_VAR: Final = "TEST_ENV"
+PRESTASHOP_READ_API_KEY_VAR: Final = "PRESTASHOP_READ_API_KEY"
+STANDARD_CUSTOMER_EMAIL_VAR: Final = "STANDARD_CUSTOMER_EMAIL"
+STANDARD_CUSTOMER_PASSWORD_VAR: Final = "STANDARD_CUSTOMER_PASSWORD"
+SECRET_VARIABLES: Final = frozenset(
+    {
+        PRESTASHOP_READ_API_KEY_VAR,
+        STANDARD_CUSTOMER_EMAIL_VAR,
+        STANDARD_CUSTOMER_PASSWORD_VAR,
+    }
+)
+
+# Timeouts (4.7, R-PAR-05). The single-test timeout is also set in pytest.ini.
+EXPECT_TIMEOUT_MS: Final = 10_000
+NAVIGATION_TIMEOUT_MS: Final = 30_000
+TEST_TIMEOUT_S: Final = 120
+JOB_TIMEOUT_MINUTES: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "test_code_checks": 10,
+        "pr_smoke": 15,
+        "nightly": 45,
+        "pre_submission": 30,
+        "scheduled_registration": 15,
+    }
+)
+
+# Browser (4.7)
+DEFAULT_BROWSER: Final = "chromium"
+VIEWPORT_WIDTH: Final = 1280
+VIEWPORT_HEIGHT: Final = 720
+
+# Load on the shared instance (4.7, R-PAR-02)
+API_MAX_PARALLEL_REQUESTS: Final = 4
+
+# Recording artifacts are globally off (R-ART-01); only dedicated fixtures may enable them.
+RECORDING_ARTIFACTS_ENABLED: Final = False
+
+# Registration email: ps-reg-<UTC date>-<run_id>@example.com (R-STATE-02)
+REGISTRATION_EMAIL_DOMAIN: Final = "example.com"
+REGISTRATION_EMAIL_PREFIX: Final = "ps-reg"
+
+
+class ConfigurationError(Exception):
+    def __init__(self, variable: str, message: str) -> None:
+        super().__init__(message)
+        self.variable = variable
+
+
+class Secret:
+    """Holds a secret value that is never shown by repr/str (R-ART-06)."""
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    def reveal(self) -> str:
+        return self._value
+
+    def __repr__(self) -> str:
+        return "Secret('[REDACTED]')"
+
+    def __str__(self) -> str:
+        return "[REDACTED]"
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    environment: Environment
+
+    @property
+    def base_url(self) -> str:
+        return self.environment.base_url
+
+    @property
+    def api_url(self) -> str:
+        return self.environment.api_url
+
+
+def load_env_file(path: Path = DOTENV_PATH) -> None:
+    """Load a local `.env`; real environment variables take precedence (4.7)."""
+    load_dotenv(dotenv_path=path, override=False)
+
+
+def _require(name: str, environ: Mapping[str, str]) -> str:
+    value = environ.get(name, "")
+    if not value.strip():
+        raise ConfigurationError(
+            name,
+            f"Required environment variable {name} is not set. "
+            "Set it in the local .env file (see .env.example) or as a CI secret.",
+        )
+    return value
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+    env = os.environ if environ is None else environ
+    name = _require(TEST_ENV_VAR, env).strip()
+    try:
+        environment = get_environment(name)
+    except UnknownEnvironmentError as error:
+        raise ConfigurationError(TEST_ENV_VAR, f"{TEST_ENV_VAR}: {error}") from None
+    return Settings(environment=environment)
+
+
+def require_secret(name: str, environ: Mapping[str, str] | None = None) -> Secret:
+    if name not in SECRET_VARIABLES:
+        raise ValueError(f"{name} is not a known secret variable")
+    env = os.environ if environ is None else environ
+    return Secret(_require(name, env))

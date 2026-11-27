@@ -224,3 +224,21 @@ __marimo__/
 
 .idea/
 
+# Test automation: local secrets, browser state, and run outputs (R-ART-07)
+.env.*
+!.env.example
+storage_state/
+playwright/.auth/
+allure-results/
+allure-report/
+allure-dashboard-results/
+raw-allure-results/
+test-results/
+playwright-report/
+traces/
+trace.zip
+*.trace.zip
+videos/
+screenshots/
+node_modules/
+
