@@ -10,6 +10,7 @@ import pytest
 from fixtures.api_fixtures import ProductApiData
 from support.api_values import is_true, localized_values
 from support.data_files import load_data
+from support.stock import stock_problems, stock_rows_for
 
 pytestmark = [pytest.mark.api, pytest.mark.p1, pytest.mark.regression]
 
@@ -18,12 +19,6 @@ PRODUCT_KEYS = [product["key"] for product in load_data("products")["products"]]
 
 def _quantity(row: dict[str, Any]) -> int:
     return int(row["quantity"])
-
-
-def _stock_row(data: ProductApiData, id_product_attribute: int) -> list[dict[str, Any]]:
-    return [
-        row for row in data.stock_rows if int(row["id_product_attribute"]) == id_product_attribute
-    ]
 
 
 @pytest.mark.parametrize("key", PRODUCT_KEYS)
@@ -88,15 +83,25 @@ def test_stock_of_the_approved_variant_covers_min_stock(
 ) -> None:
     expected = approved_products[key]
 
-    rows = _stock_row(product_api_data[key], expected["id_product_attribute"])
+    problems = stock_problems(expected, product_api_data[key].stock_rows)
 
-    assert len(rows) == 1, f"Expected one stock row for {key}, found {len(rows)} (data issue)"
-    assert not is_true(rows[0]["depends_on_stock"]), (
-        f"Stock of {key} depends on advanced stock management; quantity is not authoritative"
+    assert not problems, f"{problems} (data issue)"
+
+
+@pytest.mark.parametrize("key", PRODUCT_KEYS)
+def test_variant_attribute_value_matches_baseline(
+    key: str,
+    approved_products: dict[str, dict[str, Any]],
+    product_api_data: dict[str, ProductApiData],
+) -> None:
+    expected = approved_products[key]
+
+    option_value_ids = product_api_data[key].option_value_ids
+
+    expected_ids = (
+        [] if expected["attribute_value_id"] is None else [expected["attribute_value_id"]]
     )
-    assert _quantity(rows[0]) >= expected["min_stock"], (
-        f"Stock of {key} is {_quantity(rows[0])}, below min_stock {expected['min_stock']}"
-    )
+    assert option_value_ids == expected_ids
 
 
 @pytest.mark.parametrize("key", PRODUCT_KEYS)
@@ -105,7 +110,7 @@ def test_product_stock_total_equals_the_sum_of_its_combinations(
     product_api_data: dict[str, ProductApiData],
 ) -> None:
     data = product_api_data[key]
-    total_rows = _stock_row(data, 0)
+    total_rows = stock_rows_for(data.stock_rows, 0)
     combination_rows = [row for row in data.stock_rows if int(row["id_product_attribute"]) != 0]
 
     assert len(total_rows) == 1, f"Expected one total stock row for {key} (data issue)"

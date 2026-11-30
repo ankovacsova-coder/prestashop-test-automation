@@ -54,6 +54,14 @@ Read-only API tests (need `TEST_ENV` and `PRESTASHOP_READ_API_KEY`). Parallel ru
 pytest tests/api -n auto --maxprocesses 4
 ```
 
+UI smoke test (Chromium, 1280x720, serial; needs `TEST_ENV` and the read API key for the
+`product_in_stock` precondition check). Page objects live in `pages/` and only return locators
+and perform actions; assertions stay in the tests:
+
+```powershell
+pytest -m smoke tests/ui
+```
+
 Only the client in `clients/prestashop_webservice_client.py` talks to `/api/`; it sends GET
 requests only and never logs the key or response bodies (R-API, R-ART-05). Reference data lives
 in `data/` and is validated against `data/schemas/` by `tests/unit/test_data_schemas.py`.

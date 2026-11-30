@@ -54,6 +54,18 @@ def test_product_identifiers_are_unique() -> None:
     assert len(pairs) == len(products)
 
 
+def test_attribute_value_id_is_present_exactly_for_products_with_combinations() -> None:
+    for product in load_data("products")["products"]:
+        has_combination = product["id_product_attribute"] != 0
+
+        assert (product["attribute_value_id"] is not None) == has_combination
+
+
+def test_search_term_is_part_of_the_api_name() -> None:
+    for product in load_data("products")["products"]:
+        assert product["search_term"].lower() in product["api_names"]["en"].lower()
+
+
 def _break_missing_min_stock(data: dict[str, Any]) -> None:
     del data["products"][0]["min_stock"]
 

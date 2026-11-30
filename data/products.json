@@ -8,6 +8,8 @@
       "key": "sweater",
       "id_product": 2,
       "id_product_attribute": 9,
+      "attribute_value_id": 1,
+      "search_term": "Hummingbird",
       "slug": "brown-bear-printed-sweater",
       "api_names": {
         "en": "Hummingbird printed sweater",
@@ -24,6 +26,8 @@
       "key": "mug",
       "id_product": 6,
       "id_product_attribute": 0,
+      "attribute_value_id": null,
+      "search_term": "Mug",
       "slug": "mug-the-best-is-yet-to-come",
       "api_names": {
         "en": "Mug The best is yet to come",

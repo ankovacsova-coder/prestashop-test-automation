@@ -33,6 +33,10 @@ RESTRICTED_RESOURCES: Final = frozenset(
 )
 RESTRICTED_PREFIXES: Final = ("order_", "customer_")
 
+# Single-record reads return all fields (associations are unavailable through `display`), so
+# they are allowed only for resources without personal data and with an explicit purpose.
+RECORD_RESOURCES: Final = frozenset({"combinations"})
+
 
 class WebserviceError(Exception):
     """Base error; messages never contain response bodies, headers, or the key (R-ART-05)."""
@@ -206,6 +210,23 @@ class PrestaShopWebserviceClient:
         if not isinstance(records, list):
             raise WebserviceResponseError(f"The {resource} response has an unexpected shape")
         return [record for record in records if isinstance(record, dict)]
+
+    def get_record(self, resource: str, record_id: int) -> dict[str, Any]:
+        """Read one record including its `associations`; only for `RECORD_RESOURCES`."""
+        if resource not in RECORD_RESOURCES:
+            raise ForbiddenOperationError(f"Single-record reads of {resource} are not allowed")
+        self._check_resource(resource)
+        if record_id < 1:
+            raise ForbiddenOperationError("record_id must be a positive integer")
+        content = self.request("GET", f"{resource}/{record_id}", {"output_format": "JSON"})
+        try:
+            payload = httpx.Response(200, content=content).json()
+        except ValueError:
+            raise WebserviceResponseError(f"The {resource} response is not valid JSON") from None
+        record = payload.get(resource.removesuffix("s")) if isinstance(payload, dict) else None
+        if not isinstance(record, dict):
+            raise WebserviceResponseError(f"The {resource} response has an unexpected shape")
+        return record
 
 
 def _field(name: str) -> str:

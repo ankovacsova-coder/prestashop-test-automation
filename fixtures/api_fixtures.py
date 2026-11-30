@@ -26,6 +26,7 @@ class ProductApiData:
     products: list[dict[str, Any]]
     combinations: list[dict[str, Any]]
     stock_rows: list[dict[str, Any]]
+    option_value_ids: list[int]
 
 
 @pytest.fixture(scope="session")
@@ -65,6 +66,12 @@ def product_api_data(
     snapshots: dict[str, ProductApiData] = {}
     for key, product in approved_products.items():
         id_product = product["id_product"]
+        id_product_attribute = product["id_product_attribute"]
+        combinations = webservice_client.list_resources(
+            "combinations",
+            display=["id", "id_product"],
+            filters={"id_product": [id_product]},
+        )
         snapshots[key] = ProductApiData(
             products=webservice_client.list_resources(
                 "products",
@@ -72,11 +79,7 @@ def product_api_data(
                 filters={"id": [id_product]},
                 limit=1,
             ),
-            combinations=webservice_client.list_resources(
-                "combinations",
-                display=["id", "id_product"],
-                filters={"id_product": [id_product]},
-            ),
+            combinations=combinations,
             stock_rows=webservice_client.list_resources(
                 "stock_availables",
                 display=[
@@ -88,5 +91,20 @@ def product_api_data(
                 ],
                 filters={"id_product": [id_product]},
             ),
+            option_value_ids=_option_value_ids(
+                webservice_client, id_product_attribute, combinations
+            ),
         )
     return snapshots
+
+
+def _option_value_ids(
+    client: PrestaShopWebserviceClient,
+    id_product_attribute: int,
+    combinations: list[dict[str, Any]],
+) -> list[int]:
+    """Attribute-value ids of the approved combination; a missing combination is a data issue."""
+    if id_product_attribute not in {int(combination["id"]) for combination in combinations}:
+        return []
+    associations = client.get_record("combinations", id_product_attribute).get("associations", {})
+    return [int(value["id"]) for value in associations.get("product_option_values", [])]

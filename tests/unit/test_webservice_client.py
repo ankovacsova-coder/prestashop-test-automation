@@ -292,3 +292,54 @@ def test_parallel_requests_never_exceed_the_limit() -> None:
 def test_parallel_limit_above_the_policy_is_refused(limit: int) -> None:
     with pytest.raises(ValueError, match="max_parallel_requests"):
         make_client(Recorder(), max_parallel_requests=limit)
+
+
+COMBINATIONS_XML = (
+    '<combinations get="true" put="false" post="false" patch="false" delete="false"/>'
+)
+COMBINATION_ROOT_XML = ROOT_XML.replace("<currencies", f"{COMBINATIONS_XML}\n<currencies")
+
+
+def _combination_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/":
+        return httpx.Response(200, text=COMBINATION_ROOT_XML)
+    return httpx.Response(
+        200,
+        json={
+            "combination": {
+                "id": 9,
+                "associations": {"product_option_values": [{"id": 1}]},
+            }
+        },
+    )
+
+
+def test_get_record_returns_the_combination_with_its_associations() -> None:
+    recorder = Recorder(_combination_handler)
+    client = make_client(recorder)
+
+    record = client.get_record("combinations", 9)
+
+    assert record["associations"]["product_option_values"] == [{"id": 1}]
+    assert recorder.requests[-1].method == "GET"
+    assert recorder.requests[-1].url.path == "/api/combinations/9"
+
+
+@pytest.mark.parametrize("resource", ["products", "customers", "orders", "carriers", "../x"])
+def test_get_record_refuses_every_resource_outside_its_allow_list(resource: str) -> None:
+    recorder = Recorder(_combination_handler)
+    client = make_client(recorder)
+
+    with pytest.raises(ForbiddenOperationError):
+        client.get_record(resource, 1)
+
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize("record_id", [0, -1])
+def test_get_record_refuses_a_non_positive_id(record_id: int) -> None:
+    recorder = Recorder(_combination_handler)
+    client = make_client(recorder)
+
+    with pytest.raises(ForbiddenOperationError):
+        client.get_record("combinations", record_id)
