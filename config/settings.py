@@ -51,6 +51,8 @@ VIEWPORT_HEIGHT: Final = 720
 
 # Load on the shared instance (4.7, R-PAR-02)
 API_MAX_PARALLEL_REQUESTS: Final = 4
+API_TIMEOUT_S: Final = 30
+API_MAX_LIMIT: Final = 100
 
 # Recording artifacts are globally off (R-ART-01); only dedicated fixtures may enable them.
 RECORDING_ARTIFACTS_ENABLED: Final = False

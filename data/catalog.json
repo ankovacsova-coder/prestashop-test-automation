@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "owner": "project author",
+  "purpose": "Reference data of the training instance for read-only API checks of categories, currencies, countries, and the products schema",
+  "prerequisites": "Values observed through the read-only API on 2026-11-27 and 2026-11-30; category ids are installation defaults; languages map to the API language ids",
+  "languages": {"en": 1, "cs": 2},
+  "categories": [
+    {"id": 1, "names": {"en": "Root", "cs": "Kořen"}},
+    {"id": 2, "names": {"en": "Home", "cs": "Domů"}},
+    {"id": 3, "names": {"en": "Clothes", "cs": "Clothes"}}
+  ],
+  "currencies": ["CZK", "EUR", "USD"],
+  "countries": ["CZ"],
+  "products_schema_fields": ["id_default_combination", "active", "price", "name", "link_rewrite"]
+}

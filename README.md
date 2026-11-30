@@ -5,7 +5,7 @@ UI (Playwright for Python) and read-only Webservice API tests for the
 The binding specification is [`docs/test-automation-strategy-prestashop.md`](docs/test-automation-strategy-prestashop.md);
 rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 
-> Status: stage 1 – project skeleton and configuration. UI tests, API tests, CI workflows,
+> Status: stage 2 – read-only Webservice client and API tests. UI tests, CI workflows,
 > and the Allure dashboard are not implemented yet.
 
 ## Prerequisites
@@ -46,6 +46,17 @@ mypy
 pytest tests/unit
 pytest --collect-only -q
 ```
+
+Read-only API tests (need `TEST_ENV` and `PRESTASHOP_READ_API_KEY`). Parallel runs use
+`min(vCPU, 4)` workers, so at most 4 requests hit the shared instance at once (R-PAR-02):
+
+```powershell
+pytest tests/api -n auto --maxprocesses 4
+```
+
+Only the client in `clients/prestashop_webservice_client.py` talks to `/api/`; it sends GET
+requests only and never logs the key or response bodies (R-API, R-ART-05). Reference data lives
+in `data/` and is validated against `data/schemas/` by `tests/unit/test_data_schemas.py`.
 
 Each pytest run writes `test-results/junit.xml`, `test-results/report.html`, and raw
 `allure-results/` (all git-ignored). Recording artifacts (screenshot, video, trace) are off

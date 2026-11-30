@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "owner": "project author",
+  "purpose": "Approved stable products for API data checks and the UI smoke journey; expected UI prices are the R-PRE-03 baseline",
+  "prerequisites": "Product active and publicly visible; stock quantity of the specific combination (or the product row without combinations) at least min_stock; baseline recorded on 2026-11-27 (strategy Appendix A)",
+  "products": [
+    {
+      "key": "sweater",
+      "id_product": 2,
+      "id_product_attribute": 9,
+      "slug": "brown-bear-printed-sweater",
+      "api_names": {
+        "en": "Hummingbird printed sweater",
+        "cs": "Hummingbird printed sweater"
+      },
+      "min_stock": 10,
+      "ui_prices": {
+        "CZK": {"regular": "43.44", "discounted": "34.75"},
+        "EUR": {"regular": "1.79", "discounted": "1.43"},
+        "USD": {"regular": "1.97", "discounted": "1.58"}
+      }
+    },
+    {
+      "key": "mug",
+      "id_product": 6,
+      "id_product_attribute": 0,
+      "slug": "mug-the-best-is-yet-to-come",
+      "api_names": {
+        "en": "Mug The best is yet to come",
+        "cs": "Mug The best is yet to come"
+      },
+      "min_stock": 10,
+      "ui_prices": {
+        "CZK": {"regular": "14.40", "discounted": null},
+        "EUR": {"regular": "0.59", "discounted": null},
+        "USD": {"regular": "0.65", "discounted": null}
+      }
+    }
+  ]
+}

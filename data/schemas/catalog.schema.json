@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "API reference data (strategy 4.2, 4.3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "owner",
+    "purpose",
+    "prerequisites",
+    "languages",
+    "categories",
+    "currencies",
+    "countries",
+    "products_schema_fields"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "owner": {"type": "string", "minLength": 1},
+    "purpose": {"type": "string", "minLength": 1},
+    "prerequisites": {"type": "string", "minLength": 1},
+    "languages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["en", "cs"],
+      "properties": {
+        "en": {"type": "integer", "minimum": 1},
+        "cs": {"type": "integer", "minimum": 1}
+      }
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "names"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "names": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["en", "cs"],
+            "properties": {
+              "en": {"type": "string", "minLength": 1},
+              "cs": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "currencies": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Z]{3}$"}
+    },
+    "countries": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Z]{2}$"}
+    },
+    "products_schema_fields": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+    }
+  }
+}

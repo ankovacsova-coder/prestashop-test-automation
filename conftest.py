@@ -8,6 +8,8 @@ from playwright.sync_api import BrowserContext, expect
 from config import settings as cfg
 from config.settings import ConfigurationError, Settings, load_env_file, load_settings
 
+pytest_plugins = ["fixtures.api_fixtures"]
+
 
 def pytest_configure(config: pytest.Config) -> None:
     load_env_file()
