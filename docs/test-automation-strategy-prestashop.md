@@ -207,6 +207,7 @@ prestashop-test-automation/
 ├── data/
 │   ├── schemas/
 │   ├── products.json
+│   ├── catalog.json
 │   ├── checkout-scenarios.json
 │   ├── locale-expectations.json
 │   └── maintenance-records.jsonl
@@ -266,7 +267,7 @@ This is a target structure, not a list of files to create in advance. Folders an
 | `flows` | Composite actions spanning multiple pages, for example the checkout journey. Introduce them only when the same sequence is used in more than one test. |
 | `fixtures` | Preparation of an isolated browser context, guest inputs, cart, and locale; cleanup concerns only browser state and cart. Fixtures for state-changing exceptions and artifacts enforce R-STATE and R-ART. pytest registers them through the root `conftest.py`; a test requests only what it needs. |
 | `clients` | `prestashop_webservice_client.py` is the only layer for `/api/` under R-API. It contains neither business assertions nor the key. |
-| `data` | Versioned, non-sensitive reference data and the recorded baseline of expected values (R-PRE-03). Every data file has a JSON Schema in `data/schemas/`. `maintenance-records.jsonl` is evidence for metrics; triage records are kept on the separate `evidence` branch (R-EVID-01). Data must not contain passwords, tokens, or personal data. |
+| `data` | Versioned, non-sensitive reference data and the recorded baseline of expected values (R-PRE-03). Every data file has a JSON Schema in `data/schemas/`. `catalog.json` holds the reference-data expectations of the API tests (category names, required active currencies, country). `maintenance-records.jsonl` is evidence for metrics; triage records are kept on the separate `evidence` branch (R-EVID-01). Data must not contain passwords, tokens, or personal data. |
 | `factories` | Generation of non-conflicting local inputs, such as a guest address. They do not create or delete application data through API or UI. |
 | `config`, `pytest.ini`, and `pyproject.toml` | Central environment selection, UI and API URLs, timeouts, markers, parallel-execution scope, and Python dependencies. `reporting_policy.py` is the single source of reporting rules (R-REP-01). |
 | `scripts` | Sanitization, published-output check, reporting-policy export, metrics, submission recommendation, evidence recording, and the infrastructure-retry wrapper (R-RETRY-02). Details in sections 5.4, 6.1, 6.3, and 6.5. |
@@ -343,7 +344,7 @@ The strategy does not prescribe specific IDs, accounts, prices, or discounts; th
 
 | Area | Status and requirement before suite inclusion |
 | --- | --- |
-| Smoke-test product | **Selected on 27 Nov 2026:** sweater (product 2, combination 9 = size S, discounted; stock 1194, Appendix A). Before every run it must be active, publicly visible, verifiable through the API, and have stock `quantity` of at least `min_stock` (the number of planned R-STATE-03 order confirmations plus a margin for purchases by other participants; initially 10). Record it in `products.json`. The mug (product 6, without a combination) and the framed poster (product 4, combination 16 = 40x60 cm) remain candidates for the wider dataset. |
+| Smoke-test product | **Selected on 27 Nov 2026:** sweater (product 2, combination 9 = size S, discounted; stock 1194, Appendix A). Before every run it must be active, publicly visible, verifiable through the API, and have stock `quantity` of at least `min_stock` (the number of planned R-STATE-03 order confirmations plus a margin for purchases by other participants; initially 10). Record it in `products.json`. **Approved on 30 Nov 2026 for the API dataset:** the mug (product 6, without a combination, `id_product_attribute` 0), so the dataset contains one product with a discounted combination and one without (Appendix A); the same stock rules apply. The framed poster (product 4, combination 16 = 40x60 cm) remains a candidate and is not in `products.json`. |
 | Read-only API | **Confirmed:** `/api/` is reachable over HTTPS, the key is GET-only, and it exposes catalogue, stock, and reference resources. Usage rules are defined in R-API. |
 | Price and product discount | **Decided:** no business rules are available; the expected price in CZK, EUR, and USD and any product discount are recorded in the UI as a baseline under R-PRE-03. The project author owns the baseline. |
 | Customer | **Created on 27 Nov 2026:** the dedicated account with one Czech address was created once through the UI; its credentials are stored only in secrets (`STANDARD_CUSTOMER_EMAIL`, `STANDARD_CUSTOMER_PASSWORD`). Registration (R-STATE-02) uses addresses at `example.com`, a domain reserved by RFC 2606 to which mail is never delivered. **Confirmed on 27 Nov 2026:** the store registered `test@example.com` without email confirmation. Because mail is never delivered, password recovery is impossible; if the dedicated account's password is lost, create a new account and update the secret. |

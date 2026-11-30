@@ -27,6 +27,7 @@ Short reminders only; the wording in the strategy's home section prevails.
 - Never run `gh` and never use GitHub tools (e.g. `create_pull_request`, `create_issue`, GitHub MCP tools).
 - Never run `git push`, `git pull`, `git fetch`, or any other command that communicates with GitHub.
 - Commit locally only. Pushing and all GitHub settings (secrets, environments, Pages, rulesets, workflow runs) are done exclusively by the repository owner.
+- Commit messages contain no `Co-authored-by` or other AI-attribution trailer; AI usage is documented in `docs/ai-agent-log.md`.
 - Do not change the git identity (`user.name`, `user.email`) or git credential configuration.
 
 ## Secrets and sensitive data
