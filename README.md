@@ -59,7 +59,14 @@ UI smoke test (Chromium, 1280x720, serial; needs `TEST_ENV` and the read API key
 and perform actions; assertions stay in the tests:
 
 ```powershell
-pytest -m smoke tests/ui
+```
+
+Regular UI suites (serial) cover the guest checkout up to order review, localisation and
+negative checkout scenarios. A guest checkout stores a guest record (fictitious `example.com`
+data, unique email per test); no order is ever confirmed and no account is created (R-STATE):
+
+```powershell
+pytest -m "regression and not smoke" tests/ui
 ```
 
 Only the client in `clients/prestashop_webservice_client.py` talks to `/api/`; it sends GET

@@ -5,15 +5,35 @@ import re
 from playwright.sync_api import Locator, Page
 
 from pages.cart_page import CartPage
+from pages.locale import Locale
 
 
 class ProductDetailPage:
     def __init__(self, page: Page) -> None:
         self._page = page
 
+    def open(self, locale: Locale, id_product: int, id_product_attribute: int) -> None:
+        """Navigate by ids; the shop redirects to the canonical localised URL."""
+        self._page.goto(
+            f"/{locale}/index.php?controller=product&id_product={id_product}"
+            f"&id_product_attribute={id_product_attribute}"
+        )
+
     @property
     def title(self) -> Locator:
         return self._page.locator("h1")
+
+    @property
+    def current_price(self) -> Locator:
+        return self._page.locator(".current-price-value").first
+
+    @property
+    def regular_price(self) -> Locator:
+        return self._page.locator(".regular-price").first
+
+    @property
+    def cover_image(self) -> Locator:
+        return self._page.locator("img.js-qv-product-cover.img-fluid")
 
     @property
     def quantity_input(self) -> Locator:

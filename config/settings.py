@@ -61,6 +61,11 @@ RECORDING_ARTIFACTS_ENABLED: Final = False
 REGISTRATION_EMAIL_DOMAIN: Final = "example.com"
 REGISTRATION_EMAIL_PREFIX: Final = "ps-reg"
 
+# Guest checkout email: ps-guest-<UTC date>-<run_id>-<n>@example.com. A guest record cannot sign in
+# and is an accepted side effect of guest checkout, not an account (R-STATE-01).
+GUEST_EMAIL_DOMAIN: Final = "example.com"
+GUEST_EMAIL_PREFIX: Final = "ps-guest"
+
 
 class ConfigurationError(Exception):
     def __init__(self, variable: str, message: str) -> None:

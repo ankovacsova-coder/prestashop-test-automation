@@ -29,7 +29,10 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["config", "clients", "fixtures", "pages", "pages.components", "support"]
+packages = [
+    "config", "clients", "factories", "fixtures", "flows", "i18n", "pages", "pages.components",
+    "support",
+]
 
 [tool.ruff]
 target-version = "py314"
@@ -41,7 +44,10 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "PT", "RUF"]
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["config", "clients", "fixtures", "pages", "support", "tests", "conftest.py"]
+files = [
+    "config", "clients", "factories", "fixtures", "flows", "i18n", "pages", "support", "tests",
+    "conftest.py",
+]
 
 [[tool.mypy.overrides]]
 module = ["jsonschema", "jsonschema.*"]

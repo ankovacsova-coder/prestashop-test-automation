@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "owner": "project author",
+  "purpose": "Recorded baseline (R-PRE-03) of shipping and offline payment offered per guest checkout scenario, up to order review before confirmation",
+  "prerequisites": "Sweater from products.json in the cart (quantity 1); Czech UI/guest observations of 2026-11-27 (strategy Appendix A), postcode and state behaviour observed 2026-11-30; a null subtotal means the discounted price of the scenario currency in products.json",
+  "product_key": "sweater",
+  "scenarios": [
+    {
+      "id": "cz-czk-en",
+      "locale": "en",
+      "currency": "CZK",
+      "customer_type": "guest",
+      "country": {"iso_code": "CZ", "id_country": 16, "state": null},
+      "outcome": "review",
+      "subtotal": null,
+      "carriers": [
+        {"name": "Click and collect", "price": "0.00"},
+        {"name": "My carrier", "price": "8.47"}
+      ],
+      "selected_carrier": "My carrier",
+      "payment_modules": ["ps_checkpayment", "ps_wirepayment", "ps_cashondelivery"],
+      "selected_payment": "ps_checkpayment",
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "cz-eur-cs",
+      "locale": "cs",
+      "currency": "EUR",
+      "customer_type": "guest",
+      "country": {"iso_code": "CZ", "id_country": 16, "state": null},
+      "outcome": "review",
+      "subtotal": null,
+      "carriers": [
+        {"name": "Click and collect", "price": "0.00"},
+        {"name": "My carrier", "price": "0.35"}
+      ],
+      "selected_carrier": "My carrier",
+      "payment_modules": ["ps_checkpayment", "ps_wirepayment", "ps_cashondelivery"],
+      "selected_payment": "ps_wirepayment",
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "cz-usd-cs",
+      "locale": "cs",
+      "currency": "USD",
+      "customer_type": "guest",
+      "country": {"iso_code": "CZ", "id_country": 16, "state": null},
+      "outcome": "review",
+      "subtotal": null,
+      "carriers": [
+        {"name": "Click and collect", "price": "0.00"},
+        {"name": "My carrier", "price": "0.38"}
+      ],
+      "selected_carrier": "My carrier",
+      "payment_modules": ["ps_checkpayment", "ps_wirepayment", "ps_cashondelivery"],
+      "selected_payment": "ps_cashondelivery",
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "us-czk-en",
+      "locale": "en",
+      "currency": "CZK",
+      "customer_type": "guest",
+      "country": {"iso_code": "US", "id_country": 21, "state": "California"},
+      "outcome": "no_payment_method",
+      "subtotal": "28.72",
+      "carriers": [{"name": "My carrier", "price": "7.00"}],
+      "selected_carrier": "My carrier",
+      "payment_modules": [],
+      "selected_payment": null,
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "fr-czk-en",
+      "locale": "en",
+      "currency": "CZK",
+      "customer_type": "guest",
+      "country": {"iso_code": "FR", "id_country": 8, "state": null},
+      "outcome": "no_payment_method",
+      "subtotal": null,
+      "carriers": [
+        {"name": "Click and collect", "price": "0.00"},
+        {"name": "My carrier", "price": "8.47"}
+      ],
+      "selected_carrier": "My carrier",
+      "payment_modules": [],
+      "selected_payment": null,
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "gb-czk-en",
+      "locale": "en",
+      "currency": "CZK",
+      "customer_type": "guest",
+      "country": {"iso_code": "GB", "id_country": 17, "state": null},
+      "outcome": "no_carrier",
+      "subtotal": null,
+      "carriers": [],
+      "selected_carrier": null,
+      "payment_modules": [],
+      "selected_payment": null,
+      "observed_on": "2026-11-27"
+    }
+  ],
+  "address_rules": [
+    {
+      "iso_code": "CZ",
+      "id_country": 16,
+      "has_state_selector": false,
+      "accepted_postcode_example": "110 00",
+      "rejected_postcode_examples": ["11000"],
+      "observed_on": "2026-11-30"
+    },
+    {
+      "iso_code": "US",
+      "id_country": 21,
+      "has_state_selector": true,
+      "accepted_postcode_example": "10001",
+      "rejected_postcode_examples": [],
+      "observed_on": "2026-11-30"
+    }
+  ]
+}

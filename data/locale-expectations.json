@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "owner": "project author",
+  "purpose": "Price format rules per language and currency for localisation tests only; prices stay in products.json (R-PRE-03)",
+  "prerequisites": "Formats observed in the UI: English and Czech EUR/USD observed 2026-11-27 (strategy Appendix A); Czech CZK is an assumption to verify in the first run",
+  "formats": [
+    {"locale": "en", "currency": "CZK", "symbol": "Kč", "symbol_position": "before", "symbol_space": false, "decimal_separator": "."},
+    {"locale": "en", "currency": "EUR", "symbol": "€", "symbol_position": "before", "symbol_space": false, "decimal_separator": "."},
+    {"locale": "en", "currency": "USD", "symbol": "$", "symbol_position": "before", "symbol_space": false, "decimal_separator": "."},
+    {"locale": "cs", "currency": "CZK", "symbol": "Kč", "symbol_position": "after", "symbol_space": true, "decimal_separator": ","},
+    {"locale": "cs", "currency": "EUR", "symbol": "€", "symbol_position": "after", "symbol_space": true, "decimal_separator": ","},
+    {"locale": "cs", "currency": "USD", "symbol": "$", "symbol_position": "after", "symbol_space": true, "decimal_separator": ","}
+  ]
+}

@@ -15,5 +15,9 @@ class ProductCardComponent:
         return self.root.locator(".product-title a")
 
     @property
+    def image(self) -> Locator:
+        return self.root.locator(".product-thumbnail img")
+
+    @property
     def price(self) -> Locator:
         return self.root.locator(".product-price-and-shipping .price")

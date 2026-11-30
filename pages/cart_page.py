@@ -2,6 +2,7 @@
 
 from playwright.sync_api import Locator, Page
 
+from pages.checkout_page import CheckoutPage
 from pages.components.cart_item_component import CartItemComponent
 from pages.locale import Locale
 
@@ -24,6 +25,16 @@ class CartPage:
     @property
     def products_subtotal(self) -> Locator:
         return self._page.locator("#cart-subtotal-products .value")
+
+    @property
+    def checkout_button(self) -> Locator:
+        return self._page.locator(".cart-detailed-actions a.btn-primary")
+
+    def proceed_to_checkout(self) -> CheckoutPage:
+        self.checkout_button.click()
+        checkout = CheckoutPage(self._page)
+        checkout.wait_for_checkout()
+        return checkout
 
     def item(self, id_product: int, id_product_attribute: int) -> CartItemComponent:
         return CartItemComponent(self._page, id_product, id_product_attribute)

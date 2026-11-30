@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "locale-expectations.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "owner", "purpose", "prerequisites", "formats"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "owner": {"type": "string", "minLength": 1},
+    "purpose": {"type": "string", "minLength": 1},
+    "prerequisites": {"type": "string", "minLength": 1},
+    "formats": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["locale", "currency", "symbol", "symbol_position", "symbol_space", "decimal_separator"],
+        "properties": {
+          "locale": {"enum": ["en", "cs"]},
+          "currency": {"enum": ["CZK", "EUR", "USD"]},
+          "symbol": {"type": "string", "minLength": 1},
+          "symbol_position": {"enum": ["before", "after"]},
+          "symbol_space": {"type": "boolean"},
+          "decimal_separator": {"enum": [".", ","]}
+        }
+      }
+    }
+  }
+}

@@ -39,5 +39,12 @@ def parse_money(text: str) -> Decimal:
     return money(Decimal(cleaned))
 
 
+def parse_shipping_price(text: str) -> Decimal:
+    """Parse a carrier price; a label without an amount (`Free`, `Zdarma`) is zero."""
+    if not any(char.isdigit() for char in text):
+        return money(0)
+    return parse_money(text)
+
+
 def sum_money(values: Iterable[Decimal]) -> Decimal:
     return money(sum(values, Decimal(0)))
