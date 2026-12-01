@@ -3,14 +3,16 @@
 from typing import Any
 
 import pytest
-from playwright.sync_api import BrowserContext, expect
+from playwright.sync_api import Browser, BrowserContext, expect
 
 from config import settings as cfg
 from config.settings import ConfigurationError, Settings, load_env_file, load_settings
 
 pytest_plugins = [
+    "support.reporting_hooks",
     "fixtures.api_fixtures",
     "fixtures.app_fixtures",
+    "fixtures.artifact_fixtures",
     "fixtures.cart_fixtures",
     "fixtures.checkout_fixtures",
     "fixtures.locale_fixtures",
@@ -42,6 +44,13 @@ def browser_context_args(
 
 
 @pytest.fixture
-def context(context: BrowserContext) -> BrowserContext:
+def context(request: pytest.FixtureRequest, browser: Browser, browser_name: str) -> BrowserContext:
+    """The context required by the test markers (R-ART-01, R-ART-03), created before navigation."""
+    # Imported here so pytest can still assertion-rewrite these plugin modules.
+    from fixtures.artifact_fixtures import create_context
+    from support.reporting_hooks import BROWSER_KEY
+
+    context = create_context(request)
+    request.config.stash[BROWSER_KEY] = (browser_name, browser.version)
     context.set_default_navigation_timeout(cfg.NAVIGATION_TIMEOUT_MS)
     return context

@@ -76,3 +76,12 @@ in `data/` and is validated against `data/schemas/` by `tests/unit/test_data_sch
 Each pytest run writes `test-results/junit.xml`, `test-results/report.html`, and raw
 `allure-results/` (all git-ignored). Recording artifacts (screenshot, video, trace) are off
 by default (R-ART-01).
+
+Artifact policy (Stage 5): tests with `catalog`/`cart` markers (and no sensitive marker) get
+`non_sensitive_failure_artifacts`; they keep screenshot, redacted DOM, filtered console/network
+logs and video only for a failed test, only for the types the reporting policy of `TEST_SUITE`
+allows, and only for public pages. Sensitive markers get `sensitive_artifacts_disabled`.
+Traces are never enabled, retained, or uploaded (R-ART-04). At the end of a run the raw reports
+are redacted, `run-metadata.json` is written, and
+`python -m scripts.sanitize_allure_results --input allure-results` builds the allowlisted
+`allure-dashboard-results/` (fail closed: any problem exits non-zero and writes nothing).

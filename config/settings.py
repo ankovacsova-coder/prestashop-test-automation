@@ -57,6 +57,28 @@ API_MAX_LIMIT: Final = 100
 # Recording artifacts are globally off (R-ART-01); only dedicated fixtures may enable them.
 RECORDING_ARTIFACTS_ENABLED: Final = False
 
+# Artifact policy (6.4). The suite key must be a key of `config.reporting_policy.POLICIES`
+# (R-REP-01); when it is unset or unknown, no failure artifacts are kept.
+TEST_SUITE_VAR: Final = "TEST_SUITE"
+SENSITIVE_MARKERS: Final = frozenset(
+    {"login", "registration", "account", "checkout", "order_confirmation"}
+)
+NON_SENSITIVE_MARKERS: Final = frozenset({"catalog", "cart"})
+TEST_RESULTS_DIR: Final = "test-results"
+ALLURE_RESULTS_DIR: Final = "allure-results"
+ALLURE_DASHBOARD_DIR: Final = "allure-dashboard-results"
+RUN_METADATA_FILE: Final = "run-metadata.json"
+FAILURE_ARTIFACTS_SUBDIR: Final = "artifacts"
+# Never kept anywhere in run outputs (R-ART-04, R-ART-07): trace archives, HAR, storage state.
+FORBIDDEN_ARTIFACT_PATTERNS: Final = (
+    "*.zip",
+    "*.har",
+    "*.trace",
+    "*trace*",
+    "*storage_state*",
+    "*.network",
+)
+
 # Registration email: ps-reg-<UTC date>-<run_id>@example.com (R-STATE-02)
 REGISTRATION_EMAIL_DOMAIN: Final = "example.com"
 REGISTRATION_EMAIL_PREFIX: Final = "ps-reg"

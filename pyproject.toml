@@ -31,7 +31,7 @@ dev = [
 [tool.setuptools]
 packages = [
     "config", "clients", "factories", "fixtures", "flows", "i18n", "pages", "pages.components",
-    "support",
+    "support", "scripts",
 ]
 
 [tool.ruff]
@@ -45,7 +45,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "PT", "RUF"]
 python_version = "3.14"
 strict = true
 files = [
-    "config", "clients", "factories", "fixtures", "flows", "i18n", "pages", "support", "tests",
+    "config", "clients", "factories", "fixtures", "flows", "i18n", "pages", "support", "scripts", "tests",
     "conftest.py",
 ]
 
