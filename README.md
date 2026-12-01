@@ -5,12 +5,14 @@ UI (Playwright for Python) and read-only Webservice API tests for the
 The binding specification is [`docs/test-automation-strategy-prestashop.md`](docs/test-automation-strategy-prestashop.md);
 rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 
-> Status: stage 2 – read-only Webservice client and API tests. UI tests, CI workflows,
-> and the Allure dashboard are not implemented yet.
+> Status: stage 6 – Webservice client, API and UI tests, reporting and artifact policy, and the
+> CI workflow `.github/workflows/tests.yml`. The Allure dashboard (`publish-dashboard`), the
+> registration and order-confirmation jobs, notifications, and triage workflows are not
+> implemented yet.
 
 ## Prerequisites
 
-- Python 3.14 (pinned by `requires-python` in `pyproject.toml`).
+- Python 3.14 (`requires-python = ">=3.14,<3.15"` in `pyproject.toml`; CI resolves the same version).
 - Node.js LTS – only for the local Allure dashboard preview (added in a later stage, section 6.1).
   Running tests does not need Node.js.
 
@@ -59,9 +61,8 @@ UI smoke test (Chromium, 1280x720, serial; needs `TEST_ENV` and the read API key
 and perform actions; assertions stay in the tests:
 
 ```powershell
-```
-
-Regular UI suites (serial) cover the guest checkout up to order review, localisation and
+pytest -m smoke tests/ui
+``` suites (serial) cover the guest checkout up to order review, localisation and
 negative checkout scenarios. A guest checkout stores a guest record (fictitious `example.com`
 data, unique email per test); no order is ever confirmed and no account is created (R-STATE):
 
@@ -85,3 +86,59 @@ Traces are never enabled, retained, or uploaded (R-ART-04). At the end of a run 
 are redacted, `run-metadata.json` is written, and
 `python -m scripts.sanitize_allure_results --input allure-results` builds the allowlisted
 `allure-dashboard-results/` (fail closed: any problem exits non-zero and writes nothing).
+
+## CI workflow (Stage 6)
+
+One workflow, `.github/workflows/tests.yml`, with default permissions `contents: read`, no
+`pull_request_target`, and job timeouts from section 4.7. Secrets are passed only to the
+steps that run tests (step-level `env`); retention values come from `config/reporting_policy.py`.
+
+| Job | Trigger | Content |
+| --- | --- | --- |
+| `test-code-checks` | pull request, push to `main` | ruff, ruff format, mypy, pip-audit, collect-only, unit tests |
+| `pr_smoke` | pull request from this repository, manual | `-m smoke` (required check) |
+| `nightly-api` | cron 01:00 UTC, manual | API smoke + regression, max 4 workers |
+| `nightly-ui` | cron 01:00 UTC, manual | UI smoke + regression, serial, no state-changing tests |
+| `quarantine` | after both nightly jobs, manual | `-m quarantine`, visible separate job |
+| `diagnostic` | manual (`suite` = `diagnostic`) | validated marker expression and browser |
+| `pre_submission-critical` | manual (`suite` = `pre_submission`) | all `p1`, serial |
+
+Test jobs run pytest through `scripts/run_pytest_with_infra_retry.py` (one retry only for a
+preflight-confirmed infrastructure failure, R-RETRY-02). Before any upload,
+`scripts/check_run_outputs.py` scans results for secrets, personal data and forbidden files;
+if it fails, nothing is uploaded. Local use:
+
+```powershell
+python -m scripts.export_reporting_policy --suite nightly
+python -m scripts.check_run_outputs
+python -m scripts.check_marker_expression   # reads MARKER_EXPRESSION and BROWSER
+```
+
+### GitHub manual configuration checklist
+
+Done only by the repository owner on github.com; nothing here is automated.
+
+Actions in the workflow are pinned by full commit SHA with a version comment (`checkout` v7.0.1,
+`setup-python` v7.1.0, `upload-artifact` v7.0.2); update the SHA and the comment together.
+
+- [ ] **Repository secrets** (Settings → Secrets and variables → Actions → *Repository secrets*):
+  `PRESTASHOP_READ_API_KEY`, `STANDARD_CUSTOMER_EMAIL`, `STANDARD_CUSTOMER_PASSWORD`.
+  Use values for the training store only. No GitHub environment is used (section 5.2);
+  do not create secrets in an environment and do not add variables with secret values.
+- [ ] **Actions enabled** for the repository (Settings → Actions → General → Allow all
+  actions, or allow `actions/*` at least: `checkout`, `setup-python`, `upload-artifact`).
+- [ ] **Fork pull request workflows**: require approval for all outside collaborators, and
+  keep *Send secrets and variables to workflows from fork pull requests* **off**.
+- [ ] **Workflow permissions**: *Read repository contents and packages permissions*; leave
+  *Allow GitHub Actions to create and approve pull requests* **off**.
+- [ ] **Artifact and log retention**: leave at or above the longest retention in
+  `config/reporting_policy.py` (the workflow sets `retention-days` per artifact).
+- [ ] **Scheduled runs**: GitHub disables the cron after 60 days without repository activity;
+  re-enable it in the Actions tab if it happens.
+- [ ] **Ruleset on `main`** (only after 5 consecutive green nightly runs, section 4.7):
+  require status checks `test-code-checks` and `pr_smoke`, 0 required approvals, block force
+  pushes and deletion.
+- [ ] **Pages, webhooks, notification secrets**: not needed yet (`publish-dashboard` and
+  notifications are later stages).
+- [ ] **After the first run**: open the run, confirm the job summary lists the artifacts link
+  and the three `…-<job>` artifacts have the expected retention.

@@ -1,0 +1,116 @@
+"""Job summary: failed test names, retry notice, artifacts link, triage reminder (5.6, R-EVID-01).
+
+Complements the run-metadata table that the pytest plugin already writes. Only test names from
+JUnit XML are listed (never messages or output), redacted and escaped for Markdown. The summary of
+a public repository is public (R-ART-09).
+
+Usage: python -m scripts.write_job_summary [--results-dir test-results] [--suite KEY]
+"""
+
+import argparse
+import json
+import os
+import sys
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final
+
+from config.settings import RUN_METADATA_FILE, TEST_RESULTS_DIR
+from support.redaction import redact_text
+from support.run_metadata import ci_run_url
+
+MAX_LISTED: Final = 50
+
+
+def _escape(text: str) -> str:
+    for char in ("\\", "`", "|", "<", ">", "*", "_", "[", "]"):
+        text = text.replace(char, f"\\{char}")
+    return text.replace("\r", " ").replace("\n", " ")
+
+
+def failed_test_names(junit: Path) -> list[str] | None:
+    try:
+        root = ET.parse(junit).getroot()
+    except OSError, ET.ParseError:
+        return None
+    names = []
+    for case in root.iter("testcase"):
+        if any(child.tag in ("failure", "error") for child in case):
+            names.append(f"{case.get('classname', '')}::{case.get('name', '')}")
+    return names
+
+
+def _load_metadata(results_dir: Path) -> dict[str, Any]:
+    try:
+        loaded = json.loads((results_dir / RUN_METADATA_FILE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = None) -> str:
+    metadata = _load_metadata(results_dir)
+    names = failed_test_names(results_dir / "junit.xml")
+    run_url = ci_run_url(environ)
+    run_id = environ.get("GITHUB_RUN_ID", "")
+    lines: list[str] = []
+    withheld = environ.get("LEAK_GATE_OUTCOME", "success") != "success"
+    artifacts_line = (
+        "Artifacts withheld: leak gate failed"
+        if withheld
+        else f"Artifacts of this run: {run_url}#artifacts"
+    )
+    retry = metadata.get("retry")
+    if isinstance(retry, dict) and retry.get("retried"):
+        lines += [
+            "### :warning: Infrastructure retry (R-RETRY-03)",
+            "",
+            f"First attempt: {_escape(str(retry.get('first_attempt_outcome')))}; "
+            f"failure types: {_escape(', '.join(retry.get('failure_types', [])) or '-')}. "
+            "The whole run was repeated once. The first-attempt JUnit file is in the "
+            "`retry-first-attempt` artifact folder. This event counts towards the flaky rules.",
+            "",
+        ]
+    failed = bool(names) or metadata.get("outcome") not in (None, "passed", "no_tests_collected")
+    if failed:
+        lines += ["### Failed tests", ""]
+        if names:
+            shown = [f"- `{_escape(redact_text(name))}`" for name in names[:MAX_LISTED]]
+            lines += shown
+            if len(names) > MAX_LISTED:
+                lines.append(f"- ... and {len(names) - MAX_LISTED} more (see the JUnit artifact)")
+        else:
+            lines.append("No failed test is listed (the run ended before or outside a test).")
+        lines += [""]
+        lines.append(f"Cause: `awaiting_analysis` until triaged ({suite or 'suite unset'}).")
+        if run_url or withheld:
+            lines.append(artifacts_line)
+        if run_id.isdigit():
+            lines.append(
+                f"Record the first triage (R-EVID-01) with the `record-triage` workflow using "
+                f"run_id `{run_id}`."
+            )
+        lines.append("")
+    elif run_url or withheld:
+        lines += [artifacts_line, ""]
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results-dir", default=TEST_RESULTS_DIR)
+    parser.add_argument("--suite", default=os.environ.get("TEST_SUITE"))
+    args = parser.parse_args(argv)
+    text = render(Path(args.results_dir), os.environ, args.suite)
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        with Path(target).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

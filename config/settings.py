@@ -43,6 +43,10 @@ JOB_TIMEOUT_MINUTES: Final[Mapping[str, int]] = MappingProxyType(
         "scheduled_registration": 15,
     }
 )
+# Jobs that 4.7 does not size; Stage 6 choices, kept separate from the 4.7 values above.
+CI_ONLY_JOB_TIMEOUT_MINUTES: Final[Mapping[str, int]] = MappingProxyType(
+    {"quarantine": 15, "diagnostic": 30}
+)
 
 # Browser (4.7)
 DEFAULT_BROWSER: Final = "chromium"

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "UI and read-only API test automation for the PrestaShop TESENA training store."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.14"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "pytest>=9.2,<10",
     "pytest-playwright>=0.10,<0.11",

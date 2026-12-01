@@ -1,0 +1,82 @@
+"""Leak gate: nothing leaves the job unless these directories are clean (R-ART-09, R-ART-07).
+
+Scans every file under the given directories before upload. Text files go through
+`support.redaction.find_leaks`; every file is also searched for the exact CI secret values (and
+their Basic-auth encodings), and trace/HAR/storage-state files are refused. A crash may leave
+unredacted files behind, so this runs `if: always()` and its result gates every upload.
+Output lists only the relative path and the kind of finding, never the matched value.
+
+Usage: python -m scripts.check_run_outputs [DIR ...]   (default: allure-results test-results ...)
+"""
+
+import argparse
+import fnmatch
+import os
+import sys
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Final
+
+from config.settings import ALLURE_RESULTS_DIR, FORBIDDEN_ARTIFACT_PATTERNS, TEST_RESULTS_DIR
+from support.redaction import find_leaks, known_secret_values
+
+RETRY_FIRST_ATTEMPT_DIR: Final = "retry-first-attempt"
+DEFAULT_DIRECTORIES: Final = (ALLURE_RESULTS_DIR, TEST_RESULTS_DIR, RETRY_FIRST_ATTEMPT_DIR)
+_BINARY_PROBE_BYTES: Final = 8192
+
+
+def _is_binary(data: bytes) -> bool:
+    return b"\x00" in data[:_BINARY_PROBE_BYTES]
+
+
+def scan_file(path: Path, secrets: Sequence[str]) -> list[str]:
+    """Finding kinds for one file; empty means clean."""
+    findings: list[str] = []
+    if any(fnmatch.fnmatch(path.name.lower(), pattern) for pattern in FORBIDDEN_ARTIFACT_PATTERNS):
+        findings.append("forbidden_artifact")
+    data = path.read_bytes()
+    if any(secret.encode() in data for secret in secrets):
+        findings.append("secret_value")
+    if not _is_binary(data):
+        text = data.decode("utf-8", errors="replace")
+        findings.extend(kind for kind in find_leaks(text, secrets) if kind not in findings)
+    return findings
+
+
+def scan_directories(
+    directories: Iterable[Path], environ: Mapping[str, str] | None = None
+) -> dict[str, list[str]]:
+    secrets = known_secret_values(environ)
+    problems: dict[str, list[str]] = {}
+    for directory in directories:
+        if not directory.exists():
+            continue
+        files = [directory] if directory.is_file() else sorted(p for p in directory.rglob("*"))
+        for path in files:
+            if not path.is_file():
+                continue
+            try:
+                findings = scan_file(path, secrets)
+            except OSError:
+                findings = ["unreadable"]
+            if findings:
+                problems[path.as_posix()] = findings
+    return problems
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directories", nargs="*", default=list(DEFAULT_DIRECTORIES))
+    args = parser.parse_args(argv)
+    problems = scan_directories([Path(d) for d in args.directories], os.environ)
+    for name, kinds in problems.items():
+        sys.stderr.write(f"::error title=Leak gate::{name}: {', '.join(kinds)}\n")
+    if problems:
+        sys.stderr.write("Leak gate failed: nothing from this job is uploaded.\n")
+        return 1
+    sys.stdout.write("Leak gate passed.\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

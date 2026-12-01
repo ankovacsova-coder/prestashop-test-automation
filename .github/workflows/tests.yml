@@ -1,0 +1,554 @@
+name: tests
+
+# Single workflow for all test suites (4.1, 6.1, R-REP-01). It defines only triggers, jobs and
+# concurrency; retention and notification values come from config/reporting_policy.py through
+# scripts/export_reporting_policy.py. Never add pull_request_target (4.7).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        required: true
+        default: pr_smoke
+        options: [pr_smoke, nightly, quarantine, diagnostic, pre_submission]
+      test_env:
+        description: Target environment (only training exists)
+        type: choice
+        required: true
+        default: training
+        options: [training]
+      marker:
+        description: Diagnostic only - marker expression (and/or/not and registered markers)
+        type: string
+        required: false
+        default: ''
+      browser:
+        description: Diagnostic only - browser
+        type: choice
+        required: false
+        default: chromium
+        options: [chromium, firefox, webkit]
+
+permissions:
+  contents: read
+
+jobs:
+  test-code-checks:
+    # Required check (4.7). No URL or secrets are needed.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format
+        run: ruff format --check .
+      - name: Mypy
+        run: mypy
+      - name: Dependency audit
+        run: pip-audit --skip-editable
+      - name: Collect tests
+        run: pytest --collect-only -q
+      - name: Unit tests
+        run: pytest tests/unit
+
+  pr_smoke:
+    # Required check (4.7). Pull requests only from branches of this repository: a fork PR gets
+    # no secrets. The guard applies to pull_request only; manual runs are allowed (5.1).
+    if: >-
+      ${{ (github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && inputs.suite == 'pr_smoke') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Smoke tests do not sign in. A smoke test that uses the dedicated account must first join
+    # the prestashop-dedicated-account group (R-PAR-03).
+    concurrency:
+      group: pr-smoke-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: pr_smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite pr_smoke
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+        run: python -m scripts.run_pytest_with_infra_retry -- tests/api tests/ui -m smoke
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
+  nightly-api:
+    if: >-
+      ${{ github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.suite == 'nightly') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite nightly
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+        # At most 4 parallel API requests on the shared instance (R-PAR-02, 4.7).
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --
+          tests/api -n auto --maxprocesses 4
+          -m "api and (smoke or regression) and not quarantine"
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
+  nightly-ui:
+    if: >-
+      ${{ github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.suite == 'nightly') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # UI tests are serial and may sign in with the dedicated account (R-PAR-02, R-PAR-03).
+    concurrency:
+      group: prestashop-dedicated-account
+      cancel-in-progress: false
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite nightly
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --
+          tests/ui
+          -m "(smoke or regression) and not quarantine and not registration and not order_confirmation"
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
+  quarantine:
+    # Runs after nightly as a separate, visible job that blocks nothing (5.1, R-RETRY-05).
+    # !cancelled() instead of always(): cancelling the run must not start further load.
+    needs: [nightly-api, nightly-ui]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch'
+      && (inputs.suite == 'nightly' || inputs.suite == 'quarantine'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: prestashop-dedicated-account
+      cancel-in-progress: false
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: quarantine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite quarantine
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        # Exit code 5 (nothing is quarantined) is a success.
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --allow-no-tests --
+          tests/api tests/ui -m quarantine
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
+  diagnostic:
+    # The marker expression and browser reach shell and pytest only through environment
+    # variables after validation; the suite never contains state-changing tests (4.4).
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'diagnostic' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: prestashop-dedicated-account
+      cancel-in-progress: false
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: diagnostic
+      MARKER_EXPRESSION: ${{ inputs.marker }}
+      BROWSER: ${{ inputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Validate inputs
+        run: python -m scripts.check_marker_expression
+      - name: Install browser
+        run: python -m playwright install --with-deps "$BROWSER"
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite diagnostic
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --
+          tests/api tests/ui -m "$MARKER_EXPRESSION" --browser "$BROWSER"
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
+  pre_submission-critical:
+    # Critical (p1) tests only; the order_confirmation job is added with its test (R-STATE-03).
+    # One serial invocation: UI tests are serial by default (R-PAR-02).
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'pre_submission' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: prestashop-dedicated-account
+      cancel-in-progress: false
+    env:
+      TEST_ENV: ${{ inputs.test_env || 'training' }}
+      TEST_SUITE: pre_submission
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite pre_submission
+      - name: Run tests
+        id: tests
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --
+          tests/api tests/ui
+          -m "p1 and not quarantine and not registration and not order_confirmation"
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: python -m scripts.check_run_outputs
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+            retry-first-attempt/junit.xml
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: |
+            test-results/report.html
+            test-results/artifacts/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore

@@ -234,6 +234,7 @@ allure-report/
 allure-dashboard-results/
 raw-allure-results/
 test-results/
+retry-first-attempt/
 playwright-report/
 traces/
 trace.zip
