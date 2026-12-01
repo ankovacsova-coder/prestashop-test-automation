@@ -162,11 +162,21 @@ class CheckoutPage:
         return self._page.locator(".cart-summary-line.cart-total .value")
 
     # Step transitions that wait for the next step to become current
+    def _wait_for_step(self, name: CheckoutStep) -> None:
+        """Wait for the step and for the reloaded page's scripts.
+
+        A submit reloads the page. The step element is in the DOM while the synchronous scripts at
+        the end of the body have not run yet, so the handlers that send the shipping and country
+        XHRs may not be bound. The load state of the new document guarantees that they are.
+        """
+        self.current_step(name).wait_for()
+        self._page.wait_for_load_state("load")
+
     def continue_to_addresses(self, customer: GuestCustomer) -> None:
         self.fill_personal_information(customer)
         self.accept_consents("customer_privacy", "psgdpr")
         self.submit_personal_information()
-        self.current_step("addresses").wait_for()
+        self._wait_for_step("addresses")
 
     def continue_to_delivery(
         self, customer: GuestCustomer, id_country: int, state: str | None = None
@@ -176,11 +186,11 @@ class CheckoutPage:
             self.select_state(state)
         self.fill_address(customer)
         self.submit_address()
-        self.current_step("delivery").wait_for()
+        self._wait_for_step("delivery")
 
     def continue_to_payment(self) -> None:
         self.submit_delivery()
-        self.current_step("payment").wait_for()
+        self._wait_for_step("payment")
 
     def wait_for_checkout(self) -> None:
         """The URL path is localised (e.g. /objednavka), so wait for the checkout form instead."""

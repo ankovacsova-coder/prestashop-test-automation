@@ -1,5 +1,6 @@
 """Root pytest configuration with base fixtures only (4.1)."""
 
+import os
 from typing import Any
 
 import pytest
@@ -24,12 +25,29 @@ def pytest_configure(config: pytest.Config) -> None:
     expect.set_options(timeout=cfg.EXPECT_TIMEOUT_MS)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_unit_tests_from_ci_environment(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unit tests must never write to the real job summary or outputs (GITHUB_* variables)."""
+    if "unit" not in request.path.parts:
+        return
+    for name in [n for n in os.environ if n.startswith("GITHUB_")]:
+        monkeypatch.delenv(name)
+
+
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     try:
         return load_settings()
     except ConfigurationError as error:
         pytest.exit(str(error), returncode=pytest.ExitCode.USAGE_ERROR)
+
+
+@pytest.fixture(scope="session")
+def base_url(settings: Settings) -> str:
+    """Overrides pytest-playwright's fallback fixture, which triggers PytestRemovedIn10Warning."""
+    return settings.base_url
 
 
 @pytest.fixture(scope="session")

@@ -64,7 +64,7 @@ def inner_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (work / "pytest.ini").write_text(INNER_INI, encoding="utf-8")
     (work / "test_inner.py").write_text(INNER_TEST, encoding="utf-8")
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")},
         "PYTHONPATH": str(ROOT),
         "PRESTASHOP_READ_API_KEY": FAKE_KEY,
         "TEST_SUITE": "nightly",
