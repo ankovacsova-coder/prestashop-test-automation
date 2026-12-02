@@ -521,7 +521,7 @@ Every run creates, through `support/run_metadata.py`, a small secret-free `run-m
 | --- | --- |
 | Start/end time, duration, and run URL | CI platform |
 | Suite type, markers, worker count, browser version, and outcome | pytest parameters and result |
-| Environment label, technical `environment_id` `training`, and sanitized base URL | Protected environment configuration |
+| Environment label, technical `environment_id` `training`, and sanitized base URL | `config/environments.py`, selected by `TEST_ENV=training` (contains no secret) |
 | Test-code SHA and ref | Test-repository checkout |
 | Retry classification | Preflight check under R-RETRY-02 |
 
