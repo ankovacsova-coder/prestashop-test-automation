@@ -2,8 +2,9 @@
 
 Complements the run-metadata table that the pytest plugin already writes. Only test names from
 JUnit XML are listed (never messages or output), redacted and escaped for Markdown. The summary of
-a public repository is public (R-ART-09). For `scheduled_registration` the summary contains only
-the run_id and a safe statement about the account state (R-STATE-05).
+a public repository is public (R-ART-09). For `scheduled_registration` and for the
+`order_confirmation` job the summary contains only the run_id and a safe statement about the
+account or order state (R-STATE-05).
 
 Usage: python -m scripts.write_job_summary [--results-dir test-results] [--suite KEY]
 """
@@ -17,7 +18,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from config.settings import REGISTRATION_SUITE, RUN_METADATA_FILE, TEST_RESULTS_DIR
+from config.settings import (
+    ORDER_CONFIRMATION_JOB,
+    REGISTRATION_SUITE,
+    RUN_METADATA_FILE,
+    TEST_RESULTS_DIR,
+)
 from support.redaction import redact_text
 from support.run_metadata import ci_run_url
 
@@ -64,11 +70,27 @@ def _registration_summary(metadata: Mapping[str, Any], failed: bool, run_id: str
     )
 
 
+def _order_confirmation_summary(metadata: Mapping[str, Any], failed: bool, run_id: str) -> str:
+    """R-STATE-05: only the run_id and a safe statement; no names, messages, URLs, or links."""
+    statement = (
+        "uncertain order state: an order may have been created; "
+        "the project author verifies manually"
+        if failed or metadata.get("outcome") != "passed"
+        else "Order confirmation passed."
+    )
+    shown_id = run_id if run_id.isdigit() else "unknown"
+    return "\n".join(
+        ["### Order confirmation (R-STATE-05)", "", f"run_id: `{shown_id}`", "", statement, ""]
+    )
+
+
 def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = None) -> str:
     metadata = _load_metadata(results_dir)
     names = failed_test_names(results_dir / "junit.xml")
     run_url = ci_run_url(environ)
     run_id = environ.get("GITHUB_RUN_ID", "")
+    if environ.get("GITHUB_JOB") == ORDER_CONFIRMATION_JOB:
+        return _order_confirmation_summary(metadata, bool(names), run_id)
     if suite == REGISTRATION_SUITE:
         return _registration_summary(metadata, bool(names), run_id)
     lines: list[str] = []

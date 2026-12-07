@@ -18,10 +18,10 @@
         "additionalProperties": false,
         "required": ["id", "locale", "currency", "customer_type", "country", "outcome", "subtotal", "carriers", "selected_carrier", "payment_modules", "selected_payment", "observed_on"],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z]{2}-[a-z]{3}-[a-z]{2}$"},
+          "id": {"type": "string", "pattern": "^[a-z]{2}-[a-z]{3}-[a-z]{2}(-reg)?$"},
           "locale": {"enum": ["en", "cs"]},
           "currency": {"enum": ["CZK", "EUR", "USD"]},
-          "customer_type": {"const": "guest"},
+          "customer_type": {"enum": ["guest", "registered"]},
           "country": {
             "type": "object",
             "additionalProperties": false,

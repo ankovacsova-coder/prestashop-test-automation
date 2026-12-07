@@ -34,6 +34,7 @@ from support.reporting_hooks import REPORTS_KEY, SNAPSHOT_KEY, anonymized_url
 
 _RECORDING_OPTIONS = ("--tracing", "--video", "--screenshot")
 _RECORDING_CONTEXT_ARGS = ("record_video_dir", "record_har_path", "storage_state")
+ORDER_CONFIRMATION_MARKER = "order_confirmation"
 
 
 def _mode(item: pytest.Item) -> ArtifactMode:
@@ -57,6 +58,8 @@ def safe_summary(item: pytest.Item, context: BrowserContext) -> str:
 
     Values come from the snapshot taken when the call phase finished; the live context is only a
     fallback, because fixture teardown (e.g. cart cleanup) may already have navigated away.
+    The order-confirmation test gets no URL line at all: even without its query string, the
+    post-confirmation URL is not published (R-STATE-05).
     """
     snapshot = item.stash.get(SNAPSHOT_KEY, None)
     if snapshot is None:
@@ -65,12 +68,10 @@ def safe_summary(item: pytest.Item, context: BrowserContext) -> str:
             "status": "failed" if _failed(item) else "passed",
             "url": anonymized_url(item),
         }
-    lines = [
-        f"step: {snapshot['step']}",
-        f"status: {snapshot['status']}",
-        f"url: {snapshot['url']}",
-        f"run_id: {current_run_id()}",
-    ]
+    lines = [f"step: {snapshot['step']}", f"status: {snapshot['status']}"]
+    if item.get_closest_marker(ORDER_CONFIRMATION_MARKER) is None:
+        lines.append(f"url: {snapshot['url']}")
+    lines.append(f"run_id: {current_run_id()}")
     return "\n".join(lines) + "\n"
 
 

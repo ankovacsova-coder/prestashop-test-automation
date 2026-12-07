@@ -9,6 +9,7 @@ from support.data_files import load_data
 from support.money import money
 
 Outcome = Literal["review", "no_payment_method", "no_carrier"]
+CustomerType = Literal["guest", "registered"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ class CheckoutScenario:
     id: str
     locale: Locale
     currency: str
+    customer_type: CustomerType
     iso_code: str
     id_country: int
     state: str | None
@@ -50,6 +52,7 @@ def _scenario(raw: dict[str, Any]) -> CheckoutScenario:
         id=raw["id"],
         locale=raw["locale"],
         currency=raw["currency"],
+        customer_type=raw["customer_type"],
         iso_code=raw["country"]["iso_code"],
         id_country=raw["country"]["id_country"],
         state=raw["country"]["state"],
@@ -62,9 +65,17 @@ def _scenario(raw: dict[str, Any]) -> CheckoutScenario:
     )
 
 
-def load_checkout_scenarios() -> dict[str, CheckoutScenario]:
+def load_checkout_scenarios(
+    customer_type: CustomerType | None = None,
+) -> dict[str, CheckoutScenario]:
+    """All scenarios, or only those of one customer type (guest tests select `guest`)."""
     data = load_data("checkout-scenarios")
-    return {raw["id"]: _scenario(raw) for raw in data["scenarios"]}
+    scenarios = (_scenario(raw) for raw in data["scenarios"])
+    return {
+        scenario.id: scenario
+        for scenario in scenarios
+        if customer_type is None or scenario.customer_type == customer_type
+    }
 
 
 def load_address_rules() -> dict[str, AddressRule]:

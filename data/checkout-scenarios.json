@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "owner": "project author",
-  "purpose": "Recorded baseline (R-PRE-03) of shipping and offline payment offered per guest checkout scenario, up to order review before confirmation",
-  "prerequisites": "Sweater from products.json in the cart (quantity 1); Czech UI/guest observations of 2026-11-27 (strategy Appendix A), postcode and state behaviour observed 2026-11-30; a null subtotal means the discounted price of the scenario currency in products.json",
+  "purpose": "Recorded baseline (R-PRE-03) of shipping and offline payment offered per checkout scenario (guest, and the registered dedicated account), up to order review before confirmation",
+  "prerequisites": "Sweater from products.json in the cart (quantity 1); Czech UI/guest observations of 2026-11-27 (strategy Appendix A), postcode and state behaviour observed 2026-11-30; a null subtotal means the discounted price of the scenario currency in products.json. Registered scenarios hold no address or personal data: the Czech delivery address is saved manually on the dedicated account (R-PRE)",
   "product_key": "sweater",
   "scenarios": [
     {
@@ -99,6 +99,23 @@
       "selected_carrier": null,
       "payment_modules": [],
       "selected_payment": null,
+      "observed_on": "2026-11-27"
+    },
+    {
+      "id": "cz-czk-en-reg",
+      "locale": "en",
+      "currency": "CZK",
+      "customer_type": "registered",
+      "country": {"iso_code": "CZ", "id_country": 16, "state": null},
+      "outcome": "review",
+      "subtotal": null,
+      "carriers": [
+        {"name": "Click and collect", "price": "0.00"},
+        {"name": "My carrier", "price": "8.47"}
+      ],
+      "selected_carrier": "My carrier",
+      "payment_modules": ["ps_checkpayment", "ps_wirepayment", "ps_cashondelivery"],
+      "selected_payment": "ps_checkpayment",
       "observed_on": "2026-11-27"
     }
   ],

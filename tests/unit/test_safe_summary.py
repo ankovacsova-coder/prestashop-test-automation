@@ -17,9 +17,16 @@ class FakePage:
         return False
 
 
-def _item(page: FakePage, name: str = "test_checkout[chromium]") -> Any:
+def _item(page: FakePage, name: str = "test_checkout[chromium]", *markers: str) -> Any:
     context = SimpleNamespace(pages=[page])
-    return SimpleNamespace(name=name, stash=pytest.Stash(), funcargs={"context": context})
+    return SimpleNamespace(
+        name=name,
+        stash=pytest.Stash(),
+        funcargs={"context": context},
+        get_closest_marker=lambda marker: (
+            SimpleNamespace(name=marker) if marker in markers else None
+        ),
+    )
 
 
 def _report(when: str, failed: bool) -> Any:
@@ -68,3 +75,27 @@ def test_missing_context_gives_a_dash() -> None:
     item: Any = SimpleNamespace(name="t", stash=pytest.Stash(), funcargs={})
     capture_snapshot(item, _report("call", failed=True))
     assert item.stash[SNAPSHOT_KEY]["url"] == "-"
+
+
+def test_order_confirmation_summary_never_contains_a_url() -> None:
+    # F2/R-STATE-05: the post-confirmation URL holds the order id and key; no url line at all.
+    page = FakePage("https://shop.test/en/order-confirmation?id_order=1&key=abc")
+    item = _item(page, "test_dedicated_customer_confirms_order", "order_confirmation", "p1")
+    capture_snapshot(item, _report("call", failed=True))
+    text = safe_summary(item, item.funcargs["context"])
+    assert "url" not in text
+    assert "shop.test" not in text
+    assert "order-confirmation" not in text
+    assert "status: failed" in text
+    assert text.splitlines()[-1].startswith("run_id: ")
+
+
+def test_plugin_step_summary_is_skipped_for_the_order_job() -> None:
+    # The run-metadata table holds the run URL; the order job writes only its safe text.
+    from config.settings import PROJECT_ROOT
+
+    source = (PROJECT_ROOT / "support" / "reporting_hooks.py").read_text(encoding="utf-8")
+    block = source.split('summary_path = environ.get("GITHUB_STEP_SUMMARY")', 1)[1]
+    condition = block.split(":\n", 1)[0]
+    assert 'environ.get("GITHUB_JOB") != ORDER_CONFIRMATION_JOB' in condition
+    assert "REGISTRATION_SUITE" in condition

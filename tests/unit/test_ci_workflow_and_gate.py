@@ -1,5 +1,6 @@
 """Leak gate, job summary and structural checks of the CI workflow (4.7, R-ART-09, R-REP-01)."""
 
+import json
 import re
 from pathlib import Path
 
@@ -8,8 +9,10 @@ import pytest
 from config import settings
 from config.settings import (
     CI_ONLY_JOB_TIMEOUT_MINUTES,
+    DEDICATED_ACCOUNT_LOCK_GROUP,
     JOB_TIMEOUT_MINUTES,
     NIGHTLY_CRON,
+    ORDER_CONFIRMATION_LOCK_VAR,
     PROJECT_ROOT,
     REGISTRATION_CRON,
     REGISTRATION_LOCK_GROUP,
@@ -198,13 +201,13 @@ def _jobs() -> dict[str, str]:
 def test_expected_jobs_exist() -> None:
     assert set(_jobs()) == {
         "test-code-checks", "pr_smoke", "nightly-api", "nightly-ui",
-        "quarantine", "diagnostic", "pre_submission-critical", "scheduled_registration",
-        "publish-dashboard",
+        "quarantine", "diagnostic", "pre_submission-critical", "order_confirmation",
+        "scheduled_registration", "publish-dashboard",
     }  # fmt: skip
 
 
 TEST_JOBS = ("pr_smoke", "nightly-api", "nightly-ui", "quarantine", "diagnostic",
-             "pre_submission-critical", "scheduled_registration")  # fmt: skip
+             "pre_submission-critical", "order_confirmation", "scheduled_registration")  # fmt: skip
 
 
 def test_default_permissions_are_read_only() -> None:
@@ -237,6 +240,7 @@ def test_timeouts_match_the_strategy() -> None:
         "pre_submission-critical": JOB_TIMEOUT_MINUTES["pre_submission"],
         "quarantine": CI_ONLY_JOB_TIMEOUT_MINUTES["quarantine"],
         "diagnostic": CI_ONLY_JOB_TIMEOUT_MINUTES["diagnostic"],
+        "order_confirmation": CI_ONLY_JOB_TIMEOUT_MINUTES["order_confirmation"],
         "scheduled_registration": JOB_TIMEOUT_MINUTES["scheduled_registration"],
         "publish-dashboard": CI_ONLY_JOB_TIMEOUT_MINUTES["publish_dashboard"],
     }
@@ -303,6 +307,7 @@ def test_ui_is_serial_and_api_parallelism_is_capped() -> None:
         "quarantine",
         "diagnostic",
         "pre_submission-critical",
+        "order_confirmation",
         "scheduled_registration",
     ):
         assert "-n " not in jobs[name], name
@@ -352,12 +357,12 @@ def test_registration_job_runs_once_without_retry_or_secrets() -> None:
 
 def test_generated_identifiers_are_forbidden_in_state_changing_outputs() -> None:
     jobs = _jobs()
-    for name in ("scheduled_registration", "nightly-ui"):
+    for name in ("scheduled_registration", "order_confirmation", "nightly-ui"):
         gate_step = next(s for s in _steps(jobs[name]) if s.startswith("name: Leak gate"))
         assert "check_run_outputs --forbid-generated-identifiers" in gate_step, name
 
 
-def _evaluate(condition: str, context: dict[str, str]) -> bool:
+def _evaluate(condition: str, context: dict[str, object]) -> bool:
     """Evaluates a workflow `if` expression for the given event; enough for this workflow only."""
     expression = condition.strip()
     expression = expression.removeprefix("${{").removesuffix("}}")
@@ -365,6 +370,8 @@ def _evaluate(condition: str, context: dict[str, str]) -> bool:
     expression = expression.replace("!cancelled()", "True").replace("always()", "True")
     for key, value in context.items():
         expression = expression.replace(key, repr(value))
+    expression = re.sub(r"\btrue\b", "True", expression)
+    expression = re.sub(r"\bfalse\b", "False", expression)
     expression = expression.replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
     assert re.fullmatch(r"[\w\s'()=!.*/-]*", expression), expression
@@ -379,13 +386,17 @@ def _job_condition(body: str) -> str:
     return single.group(1) if single else "True"
 
 
-def _started_jobs(event: str, schedule: str = "", suite: str = "") -> set[str]:
-    context = {
+def _started_jobs(
+    event: str, schedule: str = "", suite: str = "", confirm_order: bool = False
+) -> set[str]:
+    """Jobs whose `if` holds; `needs` results are not evaluated here."""
+    context: dict[str, object] = {
         "github.event.pull_request.head.repo.full_name": "o/r",
         "github.repository": "o/r",
         "github.event_name": event,
         "github.event.schedule": schedule,
         "inputs.suite": suite,
+        "inputs.confirm_order": confirm_order,
     }
     return {
         name
@@ -542,3 +553,264 @@ def test_publish_restores_only_published_content_and_cleans_the_generate_env() -
     assert "GIT_DIR=/nonexistent" in body
     assert "pattern: '{raw-allure-results,junit-metadata}-*'" in body
     assert "pr_smoke|nightly|quarantine|pre_submission|scheduled_registration) ;;" in body
+
+
+# --- order confirmation (R-STATE-03 to R-STATE-06, R-PAR-03) -----------------------------------
+
+
+def _header() -> str:
+    return TEXT.split("\njobs:\n", 1)[0]
+
+
+def test_confirm_order_input_is_a_boolean_defaulting_to_false() -> None:
+    block = _header().split("      confirm_order:\n", 1)[1].split("\n\n", 1)[0]
+    fields = dict(re.findall(r"^        (\w+): (.*)$", block, re.MULTILINE))
+    assert fields["type"] == "boolean"
+    assert fields["default"] == "false"
+    assert fields["required"] == "false"
+
+
+def test_order_job_condition_and_needs() -> None:
+    body = _jobs()["order_confirmation"]
+    assert re.sub(r"\s+", " ", _job_condition(body)).strip() == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.suite == 'pre_submission' "
+        "&& inputs.confirm_order == true }}"
+    )
+    # Default `needs` semantics: the job runs only if pre_submission-critical succeeded.
+    assert "    needs: pre_submission-critical\n" in body
+    for relaxing in ("always()", "!cancelled()", "failure()", "success() ||"):
+        assert relaxing not in _job_condition(body)
+
+
+def test_order_job_shares_the_dedicated_account_lock_and_mirrors_it() -> None:
+    jobs = _jobs()
+    lock_block = (
+        f"    concurrency:\n      group: {DEDICATED_ACCOUNT_LOCK_GROUP}\n"
+        "      cancel-in-progress: false\n"
+    )
+    assert lock_block in jobs["order_confirmation"]
+    assert lock_block in jobs["pre_submission-critical"]
+    body = jobs["order_confirmation"]
+    group = re.search(r"^      group: (\S+)$", body, re.MULTILINE)
+    lock = re.search(rf"^      {ORDER_CONFIRMATION_LOCK_VAR}: (\S+)$", body, re.MULTILINE)
+    assert group
+    assert lock
+    assert lock.group(1) == group.group(1) == DEDICATED_ACCOUNT_LOCK_GROUP
+    assert "      TEST_SUITE: pre_submission\n" in body
+    assert "      TEST_ENV: training\n" in body
+
+
+def test_order_job_runs_once_without_retry_and_with_only_its_secrets() -> None:
+    body = _jobs()["order_confirmation"]
+    run = next(s for s in _steps(body) if s.startswith("name: Run tests"))
+    assert run.rstrip().endswith("run: python -m pytest tests/ui -m order_confirmation")
+    for forbidden in ("run_pytest_with_infra_retry", "--reruns", "retry-first-attempt", "-n "):
+        assert forbidden not in body, forbidden
+    assert set(re.findall(r"secrets\.(\w+)", body)) == {
+        "PRESTASHOP_READ_API_KEY",
+        "STANDARD_CUSTOMER_EMAIL",
+        "STANDARD_CUSTOMER_PASSWORD",
+    }
+    assert "--suite pre_submission" in body
+
+
+def test_order_job_publishes_no_failure_artifacts() -> None:
+    body = _jobs()["order_confirmation"]
+    for forbidden in ("test-results/artifacts/", "report.html", "detailed-report"):
+        assert forbidden not in body, forbidden
+    uploads = [s for s in _steps(body) if "upload-artifact" in s]
+    assert [re.search(r"name: (\S+)-\$\{\{ github.job \}\}", s).group(1) for s in uploads] == [  # type: ignore[union-attr]
+        "raw-allure-results",
+        "junit-metadata",
+    ]
+
+
+def test_only_a_confirmed_pre_submission_dispatch_starts_the_order_job() -> None:
+    assert "order_confirmation" in _started_jobs(
+        "workflow_dispatch", suite="pre_submission", confirm_order=True
+    )
+    assert "order_confirmation" not in _started_jobs(
+        "workflow_dispatch", suite="pre_submission", confirm_order=False
+    )
+
+
+@pytest.mark.parametrize("suite", ["pr_smoke", "nightly", "quarantine", "diagnostic"])
+def test_other_dispatches_never_start_the_order_job(suite: str) -> None:
+    for confirm in (True, False):
+        assert "order_confirmation" not in _started_jobs(
+            "workflow_dispatch", suite=suite, confirm_order=confirm
+        )
+
+
+def test_no_other_trigger_starts_the_order_job() -> None:
+    for event, schedule in (
+        ("pull_request", ""),
+        ("push", ""),
+        ("schedule", NIGHTLY_CRON),
+        ("schedule", REGISTRATION_CRON),
+    ):
+        started = _started_jobs(event, schedule, "pre_submission", confirm_order=True)
+        assert "order_confirmation" not in started, event
+
+
+def test_no_other_job_runs_the_order_marker() -> None:
+    for name, body in _jobs().items():
+        if name == "order_confirmation":
+            continue
+        for match in re.finditer(r'-m "([^"]*)"|-m (\S+)', body):
+            expression = match.group(1) or match.group(2)
+            assert (
+                re.sub(r"not order_confirmation", "", expression).count("order_confirmation") == 0
+            ), name
+
+
+def test_pre_submission_critical_marker_expression_is_unchanged() -> None:
+    body = _jobs()["pre_submission-critical"]
+    assert '-m "p1 and not quarantine and not registration and not order_confirmation"' in body
+
+
+def test_publish_needs_the_order_job_but_runs_when_it_is_skipped() -> None:
+    body = _jobs()["publish-dashboard"]
+    needs = re.search(r"^    needs: \[(.*)\]$", body, re.MULTILINE)
+    assert needs
+    assert "order_confirmation" in {n.strip() for n in needs.group(1).split(",")}
+    # !cancelled() (not success()) keeps publication when the order job is skipped or failed.
+    assert "!cancelled()" in body.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
+    assert "scripts.merge_dashboard_input" in body
+    assert 'cp "work/sanitized/' not in body
+
+
+def _order_run(tmp_path: Path, outcome: str, failing: bool) -> str:
+    case = (
+        '<testcase classname="tests.ui.test_order_confirmation" '
+        'name="test_dedicated_customer_confirms_order_with_offline_payment">'
+        + ('<failure message="https://shop/en/order-confirmation?id_order=1&amp;key=x"/>'
+           if failing else "")
+        + "</testcase>"
+    )  # fmt: skip
+    _write(tmp_path / "junit.xml", f"<testsuites><testsuite>{case}</testsuite></testsuites>")
+    _write(
+        tmp_path / settings.RUN_METADATA_FILE,
+        f'{{"suite": "pre_submission", "outcome": "{outcome}"}}',
+    )
+    env = {
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_RUN_ID": "24680",
+        "GITHUB_JOB": "order_confirmation",
+        "LEAK_GATE_OUTCOME": "success",
+    }
+    return summary.render(tmp_path, env, "pre_submission")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "failing"), [("failed", True), ("passed", False), ("no_tests_collected", False)]
+)
+def test_order_summary_is_a_safe_text_only(tmp_path: Path, outcome: str, failing: bool) -> None:
+    text = _order_run(tmp_path, outcome, failing)
+    assert "run_id: `24680`" in text
+    for forbidden in ("test_dedicated", "order-confirmation", "id_order", "http", "#artifacts",
+                      "github.com", "/en/"):  # fmt: skip
+        assert forbidden not in text, forbidden
+    uncertain = (
+        "uncertain order state: an order may have been created; "
+        "the project author verifies manually"
+    )
+    assert (uncertain in text) is (outcome != "passed")
+    assert ("Order confirmation passed." in text) is (outcome == "passed")
+
+
+def test_critical_job_summary_is_unchanged_by_the_order_variant(tmp_path: Path) -> None:
+    env = {"GITHUB_RUN_ID": "1", "GITHUB_JOB": "pre_submission-critical"}
+    assert "uncertain order state" not in summary.render(tmp_path, env, "pre_submission")
+
+
+# --- dashboard input merge (D1: one pre_submission record per run) ----------------------------
+
+
+def _sanitized_job(tmp_path: Path, job: str, status: str, started: str, finished: str) -> Path:
+    from scripts import sanitize_allure_results as sanitizer
+
+    raw = tmp_path / "raw" / job
+    metadata = {
+        "suite": "pre_submission",
+        "environment_id": "training",
+        "trigger": "workflow_dispatch",
+        "run_url": "https://github.com/o/r/actions/runs/24680",
+        "pipeline_started_at": started,
+        "pipeline_finished_at": finished,
+    }
+    _write(raw / settings.RUN_METADATA_FILE, json.dumps(metadata))
+    result = {
+        "name": f"test_{job.replace('-', '_')}",
+        "status": status,
+        "historyId": f"h-{job}",
+        "start": 1,
+        "stop": 2,
+        "labels": [{"name": "tag", "value": "p1"}],
+    }
+    _write(raw / "a-result.json", json.dumps(result))
+    sanitized = tmp_path / "sanitized" / job
+    assert sanitizer.main(["--input", str(raw), "--output", str(sanitized)]) == 0
+    return sanitized
+
+
+def _merged_record(tmp_path: Path, jobs: list[tuple[str, str, str, str]]) -> dict[str, object]:
+    from scripts import build_dashboard_metrics as metrics
+    from scripts import merge_dashboard_input as merge
+
+    target = tmp_path / "dashboard-input" / "pre_submission"
+    for job, status, started, finished in jobs:
+        sanitized = _sanitized_job(tmp_path, job, status, started, finished)
+        assert merge.main(["--input", str(sanitized), "--output", str(target)]) == 0
+    suites = metrics.load_suite_results(tmp_path / "dashboard-input")
+    assert list(suites) == ["pre_submission"]
+    return metrics.pipeline_record("pre_submission", suites["pre_submission"], "1")
+
+
+def test_both_pre_submission_jobs_form_one_combined_record(tmp_path: Path) -> None:
+    record = _merged_record(
+        tmp_path,
+        [
+            ("pre_submission-critical", "passed", "2026-12-01T10:00:00Z", "2026-12-01T10:20:00Z"),
+            ("order_confirmation", "failed", "2026-12-01T10:21:00Z", "2026-12-01T10:30:00Z"),
+        ],
+    )
+    target = tmp_path / "dashboard-input" / "pre_submission"
+    assert sorted(p.name for p in target.iterdir()) == [
+        "order_confirmation-0000-result.json",
+        "pre_submission-critical-0000-result.json",
+    ]
+    assert (record["tests"], record["failed"], record["status"]) == (2, 1, "failed")
+    assert record["pipeline_started_at"] == "2026-12-01T10:00:00Z"
+    assert record["pipeline_finished_at"] == "2026-12-01T10:30:00Z"
+    assert record["ci_run"] == "https://github.com/o/r/actions/runs/24680/attempts/1"
+
+
+def test_a_skipped_order_job_still_gives_the_pre_submission_record(tmp_path: Path) -> None:
+    record = _merged_record(
+        tmp_path,
+        [("pre_submission-critical", "failed", "2026-12-01T10:00:00Z", "2026-12-01T10:20:00Z")],
+    )
+    assert (record["tests"], record["failed"], record["status"]) == (1, 1, "failed")
+
+
+def test_merge_refuses_to_overwrite_and_copies_nothing(tmp_path: Path) -> None:
+    from scripts import merge_dashboard_input as merge
+
+    source = tmp_path / "src"
+    target = tmp_path / "dst"
+    _write(source / "job-0000-result.json", "{}")
+    _write(source / "job-0001-result.json", "{}")
+    _write(target / "job-0001-result.json", '{"kept": true}')
+    with pytest.raises(merge.MergeError):
+        merge.merge_job_results(source, target)
+    assert sorted(p.name for p in target.iterdir()) == ["job-0001-result.json"]
+    assert (target / "job-0001-result.json").read_text(encoding="utf-8") == '{"kept": true}'
+    assert merge.main(["--input", str(source), "--output", str(target)]) == 1
+
+
+def test_merge_of_a_missing_job_folder_fails(tmp_path: Path) -> None:
+    from scripts import merge_dashboard_input as merge
+
+    assert merge.main(["--input", str(tmp_path / "none"), "--output", str(tmp_path / "x")]) == 1

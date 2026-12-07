@@ -20,7 +20,7 @@ from support.money import money, parse_money, parse_shipping_price
 
 pytestmark = [pytest.mark.checkout, pytest.mark.regression]
 
-SCENARIOS = load_checkout_scenarios()
+SCENARIOS = load_checkout_scenarios("guest")
 ADDRESS_RULES = load_address_rules()
 BASELINE_TRANSLATED = [SCENARIOS["cz-eur-cs"], SCENARIOS["cz-usd-cs"]]
 NO_PAYMENT = [SCENARIOS["us-czk-en"], SCENARIOS["fr-czk-en"]]

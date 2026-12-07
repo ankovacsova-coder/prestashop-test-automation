@@ -1,13 +1,14 @@
-"""Checkout: personal information, address, shipping, payment, and order review (4.2).
+"""Checkout: personal information, address, shipping, payment, order review, and confirmation (4.2).
 
-Locators and actions only. PLACE ORDER is exposed as a Locator for visibility/disabled
-assertions and is never clicked anywhere in this project before order confirmation is
-approved (R-STATE-03); there is deliberately no method that confirms an order.
-Carriers have no selectors of their own: their ids differ between runs (Appendix A), so they
-are read as text and compared with the baseline.
+Locators and actions only. `confirm_order()` is the only method that clicks PLACE ORDER; it is
+called only from `tests/ui/test_order_confirmation.py`, which runs only in the guarded
+`order_confirmation` job (R-STATE-03, R-STATE-04). Elsewhere PLACE ORDER is asserted for
+visibility/disabled state only. Carriers have no selectors of their own: their ids differ between
+runs (Appendix A), so they are read as text and compared with the baseline.
 """
 
-from typing import Literal
+import re
+from typing import Final, Literal
 
 from playwright.sync_api import Locator, Page, Response
 
@@ -16,6 +17,9 @@ from pages.locale import Locale
 
 CheckoutStep = Literal["personal-information", "addresses", "delivery", "payment"]
 Consent = Literal["customer_privacy", "psgdpr"]
+
+# Path only: the query string carries the order id and the customer's secure key (never read).
+CONFIRMATION_URL: Final = re.compile(r"/en/order-confirmation(\?|$)")
 
 
 def _is_checkout_refresh(response: Response) -> bool:
@@ -77,11 +81,46 @@ class CheckoutPage:
 
     def select_country(self, id_country: int) -> None:
         """Choosing a country re-renders the address form (state, postcode), so wait for it."""
-        select = self._page.locator('#checkout-addresses-step select[name="id_country"]')
+        select = self.country_select
         if select.input_value() == str(id_country):
             return
         with self._page.expect_response(_is_checkout_refresh):
             select.select_option(str(id_country))
+
+    @property
+    def country_select(self) -> Locator:
+        return self._page.locator('#checkout-addresses-step select[name="id_country"]')
+
+    # Step 2: saved addresses of a signed-in customer (read only; never created or edited)
+    @property
+    def delivery_address_radios(self) -> Locator:
+        return self._page.locator('#checkout-addresses-step input[name="id_address_delivery"]')
+
+    @property
+    def selected_delivery_address(self) -> Locator:
+        return self._page.locator(
+            '#checkout-addresses-step input[name="id_address_delivery"]:checked'
+        )
+
+    @property
+    def invoice_address_radios(self) -> Locator:
+        """Present only when a different invoice address is chosen; absent = same address."""
+        return self._page.locator(
+            '#checkout-addresses-step input[name="id_address_invoice"], #invoice-addresses'
+        )
+
+    def open_selected_address_form(self) -> None:
+        """Open the edit form of the selected address to read it; the form is never submitted."""
+        self._page.locator(
+            '#checkout-addresses-step .address-item:has(input[name="id_address_delivery"]:checked)'
+            " a.edit-address"
+        ).click()
+        self._wait_for_step("addresses")
+        self.country_select.wait_for()
+
+    def confirm_saved_address(self) -> None:
+        self.submit_address()
+        self._wait_for_step("delivery")
 
     def select_state(self, label: str) -> None:
         self.state_select.select_option(label=label)
@@ -139,7 +178,7 @@ class CheckoutPage:
 
     @property
     def place_order_button(self) -> Locator:
-        """Locator only: asserted for visibility/disabled state, never clicked (R-STATE-03)."""
+        """Clicked only by `confirm_order()`; elsewhere asserted for visibility/disabled state."""
         return self._page.locator("#payment-confirmation button")
 
     def select_payment(self, module_name: str) -> None:
@@ -148,7 +187,32 @@ class CheckoutPage:
     def accept_terms(self) -> None:
         self.terms_checkbox.check()
 
+    def confirm_order(self) -> None:
+        """Click PLACE ORDER once: creates an order (R-STATE-03). Never retried (R-STATE-05)."""
+        self.place_order_button.click()
+
+    # Order confirmation page: visibility/count only; its text holds the order reference.
+    @property
+    def confirmation_block(self) -> Locator:
+        return self._page.locator("#content-hook_order_confirmation")
+
+    def wait_for_confirmation(self) -> None:
+        self._page.wait_for_url(CONFIRMATION_URL)
+        self.confirmation_block.wait_for()
+
     # Order summary
+    @property
+    def summary_products(self) -> Locator:
+        return self._page.locator("#cart-summary-product-list .media")
+
+    @property
+    def summary_product_names(self) -> Locator:
+        return self._page.locator("#cart-summary-product-list .media .product-name")
+
+    @property
+    def summary_product_quantities(self) -> Locator:
+        return self._page.locator("#cart-summary-product-list .media .product-quantity")
+
     @property
     def subtotal(self) -> Locator:
         return self._page.locator("#cart-subtotal-products .value")

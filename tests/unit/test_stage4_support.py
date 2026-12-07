@@ -77,3 +77,40 @@ def test_locale_texts_are_complete_and_differ() -> None:
         assert getattr(EN_TEXTS, field.name)
         assert getattr(CS_TEXTS, field.name)
         assert getattr(EN_TEXTS, field.name) != getattr(CS_TEXTS, field.name)
+
+
+def test_guest_scenarios_are_unchanged_by_the_registered_entry() -> None:
+    # Guest ids and history keys stay as they were before the registered scenario (8b, D2).
+    guests = load_checkout_scenarios("guest")
+    assert all(not scenario_id.endswith("-reg") for scenario_id in guests)
+    assert all(s.customer_type == "guest" for s in guests.values())
+    assert "cz-czk-en" in guests
+
+
+def test_registered_scenario_for_the_dedicated_account() -> None:
+    registered = load_checkout_scenarios("registered")
+    assert list(registered) == ["cz-czk-en-reg"]
+    scenario = registered["cz-czk-en-reg"]
+    guest = load_checkout_scenarios("guest")["cz-czk-en"]
+    assert (scenario.locale, scenario.currency, scenario.iso_code) == ("en", "CZK", "CZ")
+    assert scenario.outcome == "review"
+    assert scenario.selected_carrier == "My carrier"
+    assert scenario.selected_payment == "ps_checkpayment"
+    assert scenario.carriers == guest.carriers
+    assert scenario.payment_modules == guest.payment_modules
+    assert set(load_checkout_scenarios()) == set(registered) | set(load_checkout_scenarios("guest"))
+
+
+def test_schema_accepts_both_customer_types_only() -> None:
+    import json
+
+    from config.settings import PROJECT_ROOT
+
+    schema = json.loads(
+        (PROJECT_ROOT / "data" / "schemas" / "checkout-scenarios.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    text = json.dumps(schema)
+    assert '"enum": ["guest", "registered"]' in text
+    assert "(-reg)?$" in text

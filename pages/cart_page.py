@@ -42,3 +42,9 @@ class CartPage:
     def remove(self, item: CartItemComponent) -> None:
         item.remove_link.click()
         item.root.wait_for(state="detached")
+
+    def remove_all(self) -> None:
+        """Remove every line, one at a time; each removal re-renders the cart."""
+        while (count := self.items.count()) > 0:
+            self.items.first.locator("a.remove-from-cart").click()
+            self.items.nth(count - 1).wait_for(state="detached")

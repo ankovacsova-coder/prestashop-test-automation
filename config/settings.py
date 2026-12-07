@@ -45,7 +45,7 @@ JOB_TIMEOUT_MINUTES: Final[Mapping[str, int]] = MappingProxyType(
 )
 # Jobs that 4.7 does not size; Stage 6 choices, kept separate from the 4.7 values above.
 CI_ONLY_JOB_TIMEOUT_MINUTES: Final[Mapping[str, int]] = MappingProxyType(
-    {"quarantine": 15, "diagnostic": 30, "publish_dashboard": 10}
+    {"quarantine": 15, "diagnostic": 30, "publish_dashboard": 10, "order_confirmation": 15}
 )
 
 # Browser (4.7)
@@ -96,6 +96,16 @@ REGISTRATION_MARKER_EXPRESSION: Final = "registration"
 REGISTRATION_LOCK_VAR: Final = "REGISTRATION_LOCK"
 REGISTRATION_LOCK_GROUP: Final = "prestashop-registration"
 NIGHTLY_CRON: Final = "0 1 * * *"
+
+# Order confirmation (R-STATE-03, R-STATE-04, R-PAR-03): only a manual pre_submission dispatch
+# with confirm_order=true, in its own job under the dedicated-account lock (mirrored like the
+# registration lock). Reported under the pre_submission policy key (4.4, 6.2).
+ORDER_CONFIRMATION_SUITE: Final = "pre_submission"
+ORDER_CONFIRMATION_JOB: Final = "order_confirmation"
+ORDER_CONFIRMATION_MARKER_EXPRESSION: Final = "order_confirmation"
+ORDER_CONFIRMATION_INPUT: Final = "confirm_order"
+ORDER_CONFIRMATION_LOCK_VAR: Final = "ORDER_CONFIRMATION_LOCK"
+DEDICATED_ACCOUNT_LOCK_GROUP: Final = "prestashop-dedicated-account"
 
 # Guest checkout email: ps-guest-<UTC date>-<run_id>-<n>@example.com. A guest record cannot sign in
 # and is an accepted side effect of guest checkout, not an account (R-STATE-01).
