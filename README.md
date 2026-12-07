@@ -5,10 +5,27 @@ UI (Playwright for Python) and read-only Webservice API tests for the
 The binding specification is [`docs/test-automation-strategy-prestashop.md`](docs/test-automation-strategy-prestashop.md);
 rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 
-> Status: stage 7 – Webservice client, API and UI tests, reporting and artifact policy, the
+> Status: stage 9 – Webservice client, API and UI tests, reporting and artifact policy, the
 > CI workflow `.github/workflows/tests.yml`, and the Allure Report 3 dashboard on GitHub Pages.
-> Deferred: the registration and order-confirmation jobs, notifications (`notify`), triage
-> records (`record-triage`), and `evaluate_pre_submission`.
+> Not yet implemented parts of the strategy are listed under [Deferred](#deferred).
+
+## Project structure
+
+The architecture and all binding rules are in the strategy (chapters 4–6); folders follow its
+target tree (4.1) and are added only on first use.
+
+| Folder | Content |
+| --- | --- |
+| `tests/ui`, `tests/api`, `tests/unit` | Scenarios with business assertions and markers; unit tests of helper scripts and data schemas |
+| `pages/`, `pages/components/` | Page objects: locators and actions only (no `expect`, test data or fixed waits) |
+| `flows/` | `CheckoutFlow` (journey to order review, never confirms an order) |
+| `fixtures/` | Browser context, locale, `product_in_stock`, `clean_cart`, `guest_checkout`, artifact fixtures (registered in `conftest.py`) |
+| `clients/` | `PrestaShopWebserviceClient`, the only layer talking to `/api/` (R-API) |
+| `data/`, `data/schemas/` | Recorded baseline (R-PRE-03) and its JSON Schemas |
+| `factories/` | Fictitious guest addresses (`example.com`) |
+| `config/` | `environments.py`, `settings.py`, `reporting_policy.py` (R-REP-01) |
+| `scripts/` | Infra retry wrapper, leak gate, sanitization, dashboard build and checks |
+| `support/`, `i18n/` | Technical helpers (money, run metadata, redaction); expected localisation texts |
 
 ## Prerequisites
 
@@ -62,13 +79,44 @@ and perform actions; assertions stay in the tests:
 
 ```powershell
 pytest -m smoke tests/ui
-``` suites (serial) cover the guest checkout up to order review, localisation and
+```
+
+Regression suites (serial) cover the guest checkout up to order review, localisation and
 negative checkout scenarios. A guest checkout stores a guest record (fictitious `example.com`
 data, unique email per test); no order is ever confirmed and no account is created (R-STATE):
 
 ```powershell
 pytest -m "regression and not smoke" tests/ui
 ```
+
+### Suites and markers
+
+Every test has exactly one area marker, one priority marker and one suite marker (4.4); all are
+registered in `pytest.ini` and enforced with `--strict-markers`.
+
+| Kind | Markers |
+| --- | --- |
+| Area | `catalog`, `cart`, `checkout`, `login`, `registration`, `account`, `order_confirmation`, `localization`, `api` |
+| Priority | `p1` (critical), `p2` (high) |
+| Suite | `smoke`, `regression`; `quarantine` in addition for a quarantined test (R-RETRY-05) |
+
+| Suite (policy key) | Selection used by the CI workflow |
+| --- | --- |
+| `pr_smoke` | `-m "smoke and not quarantine"` – `/api/` availability, products schema, approved product/variant/stock, and the UI cart journey |
+| `nightly` | API: `-m "api and (smoke or regression) and not quarantine"` (max 4 workers); UI: `-m "(smoke or regression) and not quarantine and not registration and not order_confirmation"` |
+| `quarantine` | `-m quarantine` |
+| `diagnostic` | `-m "(<input>) and not registration and not order_confirmation"`; the input is validated first |
+| `pre_submission` | `critical` job: `-m "p1 and not quarantine and not registration and not order_confirmation"` |
+
+### Coverage of the chapter 3 risks
+
+| Risk area | Automated | Not covered by automation yet |
+| --- | --- | --- |
+| Purchase flow and cart | UI cart smoke; API product/variant/stock | – |
+| Price, language and currency | UI price format per locale and currency, critical texts; API currencies | – |
+| Checkout, payment and consents | Guest checkout to order review, shipping/payment baseline, negative scenarios | Order confirmation (R-STATE-03) |
+| Catalogue, search and images | UI search and image loading; API categories and products | – |
+| Registration, sign-in, address validation | Guest address validation (postcode, state, required fields, consents) | Registration (R-STATE-02), sign-in with the dedicated account |
 
 Only the client in `clients/prestashop_webservice_client.py` talks to `/api/`; it sends GET
 requests only and never logs the key or response bodies (R-API, R-ART-05). Reference data lives
@@ -96,11 +144,11 @@ steps that run tests (step-level `env`); retention values come from `config/repo
 | Job | Trigger | Content |
 | --- | --- | --- |
 | `test-code-checks` | pull request, push to `main` | ruff, ruff format, mypy, pip-audit, collect-only, unit tests |
-| `pr_smoke` | pull request from this repository, manual | `-m smoke` (required check) |
+| `pr_smoke` | pull request from this repository, manual | `-m "smoke and not quarantine"` (required check) |
 | `nightly-api` | cron 01:00 UTC, manual | API smoke + regression, max 4 workers |
 | `nightly-ui` | cron 01:00 UTC, manual | UI smoke + regression, serial, no state-changing tests |
 | `quarantine` | after both nightly jobs, manual | `-m quarantine`, visible separate job |
-| `diagnostic` | manual (`suite` = `diagnostic`) | validated marker expression and browser |
+| `diagnostic` | manual (`suite` = `diagnostic`) | validated marker expression and browser; `registration` and `order_confirmation` always excluded |
 | `pre_submission-critical` | manual (`suite` = `pre_submission`) | all `p1`, serial |
 | `publish-dashboard` | after the test jobs (not for `diagnostic`, not for fork PRs) | sanitize, generate, check, publish to `gh-pages` |
 
@@ -173,6 +221,13 @@ history key) and its readable test name (`fullName`, else `name`, HTML-escaped),
 retries and status changes from the Allure history. Metrics that need triage records show
 *no triage data yet* until `record-triage` exists; no values are invented.
 
+**Current data state (not yet met).** At the time of stage 9 the dashboard holds one `nightly`
+run and no `pr_smoke` run, so *PR smoke feedback time* has no data yet and only *Test stability*
+is populated. Both the feedback-time metric and the required history of at least five runs fill
+automatically – no manual upload – from `pr_smoke` runs (pull requests from branches of this
+repository or a manual `workflow_dispatch` with `suite` = `pr_smoke`) and from the nightly cron
+runs (01:00 UTC).
+
 **Who has access and why public publishing is acceptable.** The repository and its Pages site
 are public, so anyone with the URL can read the dashboard; an unguessable URL is not access
 control. This is acceptable because only sanitized aggregates are published (R-ART-09,
@@ -210,3 +265,31 @@ npx allure open
 
 The local report is written to `allure-report/reports/local/` (git-ignored); `npx allure open`
 serves it (add `--host 127.0.0.1` to keep the server local to your machine).
+
+## Deferred
+
+Parts of the strategy that are not implemented yet (4.6 increments 7 and the R-STATE-03 part of
+increment 4, R-EVID, R-REP-04/05, 6.5). Until they exist, the related chapter 3 risks are
+reported as not covered by automation (see the coverage table above).
+
+- **Registration (R-STATE-02):** `test_registration.py`, `RegistrationPage`,
+  `customer_factory.py`, the `registration_enabled` fixture and the weekly
+  `scheduled_registration` job (`cron: '0 6 * * 1'`, concurrency `prestashop-registration`).
+- **Sign-in with the dedicated account:** `LoginPage` and the `logged_in_customer` fixture
+  (R-PAR-03).
+- **Order confirmation (R-STATE-03):** `test_order_confirmation.py`, the
+  `order_confirmation_enabled` fixture and the `order_confirmation` job of `pre_submission`
+  (`confirm_order=true`).
+- **Pre-submission evaluation (6.5):** scenarios changed since the last successful
+  `pre_submission` run, `scripts/evaluate_pre_submission.py`, and the Product Owner summary at
+  `pre-submission/latest.html` on GitHub Pages (not published yet).
+- **Notifications (R-REP-04, R-REP-05):** the `notify` job and the optional webhook secrets.
+- **Triage evidence (R-EVID-01, R-EVID-04):** `.github/workflows/record-triage.yml`,
+  `scripts/record_triage.py` and the `evidence` branch; the triage-based dashboard metrics show
+  *no triage data yet* until then.
+- **Maintenance evidence (R-EVID-02):** `scripts/record_maintenance.py`,
+  `data/maintenance-records.jsonl` and `.github/pull_request_template.md`.
+- **`CartFlow` and `support/cleanup.py`:** added only when they have a concrete use (4.1;
+  `CartFlow` on the second real use, 4.4).
+- **Dashboard data (6.1):** the ≥ 5-run history and the PR smoke feedback-time metric are
+  operational and fill from future runs (see *Current data state*).

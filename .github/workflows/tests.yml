@@ -109,7 +109,9 @@ jobs:
         id: tests
         env:
           PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
-        run: python -m scripts.run_pytest_with_infra_retry -- tests/api tests/ui -m smoke
+        run: >-
+          python -m scripts.run_pytest_with_infra_retry --
+          tests/api tests/ui -m "smoke and not quarantine"
       - name: Leak gate
         id: leakcheck
         if: ${{ always() }}
@@ -443,7 +445,9 @@ jobs:
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         run: >-
           python -m scripts.run_pytest_with_infra_retry --
-          tests/api tests/ui -m "$MARKER_EXPRESSION" --browser "$BROWSER"
+          tests/api tests/ui
+          -m "($MARKER_EXPRESSION) and not registration and not order_confirmation"
+          --browser "$BROWSER"
       - name: Leak gate
         id: leakcheck
         if: ${{ always() }}

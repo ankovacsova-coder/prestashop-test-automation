@@ -2,8 +2,9 @@
 
 The marker expression may contain only `and`, `or`, `not`, parentheses, and markers registered
 in `pytest.ini`; `registration` and `order_confirmation` are refused because the diagnostic
-suite never contains them (4.4). Values are read from environment variables, never from shell
-interpolation. The error text never echoes the input.
+suite never contains them (4.4); the workflow additionally appends
+`and not registration and not order_confirmation` to the validated expression. Values are read
+from environment variables, never from shell interpolation. The error text never echoes the input.
 
 Usage: python -m scripts.check_marker_expression [--marker-env NAME] [--browser-env NAME]
 """

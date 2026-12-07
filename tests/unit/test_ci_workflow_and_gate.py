@@ -237,6 +237,16 @@ def test_ui_is_serial_and_api_parallelism_is_capped() -> None:
         assert "-n " not in jobs[name], name
 
 
+def test_suite_marker_expressions_match_the_strategy() -> None:
+    # Suite selection table in 4.4.
+    jobs = _jobs()
+    assert '-m "smoke and not quarantine"' in jobs["pr_smoke"]
+    assert (
+        '-m "($MARKER_EXPRESSION) and not registration and not order_confirmation"'
+        in jobs["diagnostic"]
+    )
+
+
 def test_every_action_is_pinned_to_a_full_sha() -> None:
     uses = re.findall(r"^\s*(?:- )?uses:\s*(\S+)", TEXT, re.MULTILINE)
     assert uses

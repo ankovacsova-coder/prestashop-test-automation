@@ -8,11 +8,13 @@ from clients.prestashop_webservice_client import PrestaShopWebserviceClient
 from support.api_values import is_true, localized_values
 from support.data_files import load_data
 
-pytestmark = [pytest.mark.api, pytest.mark.p2, pytest.mark.regression]
+# Suite markers are per test: the products schema check joins pr_smoke (5.1).
+pytestmark = [pytest.mark.api, pytest.mark.p2]
 
 CATEGORY_IDS = [category["id"] for category in load_data("catalog")["categories"]]
 
 
+@pytest.mark.regression
 @pytest.mark.parametrize("category_id", CATEGORY_IDS)
 def test_baseline_category_is_active_with_expected_names(
     category_id: int,
@@ -35,6 +37,7 @@ def test_baseline_category_is_active_with_expected_names(
         assert names.get(catalog_data["languages"][language]) == name
 
 
+@pytest.mark.smoke
 def test_products_schema_exposes_the_fields_used_by_the_tests(
     webservice_client: PrestaShopWebserviceClient, catalog_data: dict[str, Any]
 ) -> None:

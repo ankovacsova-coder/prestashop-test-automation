@@ -9,7 +9,8 @@ from clients.prestashop_webservice_client import (
 )
 from config.settings import Secret, Settings
 
-pytestmark = [pytest.mark.api, pytest.mark.p1, pytest.mark.regression]
+# Suite markers are per test: /api/ availability joins pr_smoke (5.1).
+pytestmark = [pytest.mark.api, pytest.mark.p1]
 
 # Confirmed GET resources (4.2); `customers` is exposed too but excluded from the suite (R-API-04).
 EXPECTED_RESOURCES = frozenset(
@@ -29,6 +30,7 @@ EXPECTED_RESOURCES = frozenset(
 )
 
 
+@pytest.mark.smoke
 def test_api_root_lists_the_resources_exposed_for_the_key(
     api_root: dict[str, ResourcePermissions],
 ) -> None:
@@ -37,6 +39,7 @@ def test_api_root_lists_the_resources_exposed_for_the_key(
     assert not missing, f"Resources missing from the /api/ root: {sorted(missing)}"
 
 
+@pytest.mark.regression
 @pytest.mark.parametrize("resource", sorted(EXPECTED_RESOURCES))
 def test_expected_resource_permits_get(
     api_root: dict[str, ResourcePermissions], resource: str
@@ -47,6 +50,7 @@ def test_expected_resource_permits_get(
     assert permissions.get, f"GET is not permitted on {resource}"
 
 
+@pytest.mark.regression
 def test_key_permits_no_write_operation_on_any_resource(
     api_root: dict[str, ResourcePermissions],
 ) -> None:
@@ -55,6 +59,7 @@ def test_key_permits_no_write_operation_on_any_resource(
     assert not writable, f"Resources with a write permission: {writable}"
 
 
+@pytest.mark.regression
 def test_invalid_key_is_rejected(settings: Settings) -> None:
     client = PrestaShopWebserviceClient(settings.api_url, Secret("invalid-dummy-key"))
     try:
