@@ -82,3 +82,22 @@ def test_write_and_summary(tmp_path: Path) -> None:
     write_run_metadata(target, data)
     assert json.loads(target.read_text(encoding="utf-8")) == data
     assert "| Outcome | failed |" in render_summary(data)
+    assert "| Pipeline duration | 150.0 s |" in render_summary(data)
+
+
+def test_pipeline_start_comes_from_the_job_start_variable() -> None:
+    data = _build({"PIPELINE_STARTED_AT": "2026-01-01T09:57:00Z"})
+    assert data["pipeline_started_at"] == "2026-01-01T09:57:00Z"
+    assert data["pipeline_finished_at"] == "2026-01-01T10:02:30Z"
+    assert data["pipeline_duration_seconds"] == 330.0
+    assert data["started_at"] == "2026-01-01T10:00:00Z"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "yesterday", "2026-01-01 09:57:00", "2026-13-01T09:57:00Z", "2026-01-01T11:00:00Z"],
+)
+def test_pipeline_start_falls_back_to_the_pytest_start(value: str) -> None:
+    data = _build({"PIPELINE_STARTED_AT": value})
+    assert data["pipeline_started_at"] == "2026-01-01T10:00:00Z"
+    assert data["pipeline_duration_seconds"] == 150.0

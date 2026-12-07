@@ -243,3 +243,11 @@ videos/
 screenshots/
 node_modules/
 
+# Dashboard publication working folders (6.1, R-REP-02)
+dashboard-input/
+dashboard-history/
+sanitized/
+site/
+work/
+artifacts/
+pages-old/

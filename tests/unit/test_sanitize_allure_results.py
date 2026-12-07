@@ -101,6 +101,33 @@ def test_risk_area_and_stable_id_are_preserved(tmp_path: Path) -> None:
     params = {p["name"]: p["value"] for p in data["parameters"]}
     assert params["duration_ms"] == "1500"
     assert params["test_sha"] == "abc123def456"
+    assert all(p["excluded"] is True for p in data["parameters"])
+
+
+def test_pipeline_fields_prefer_the_job_start(tmp_path: Path) -> None:
+    metadata = {
+        **METADATA,
+        "pipeline_started_at": "2026-01-01T09:57:00Z",
+        "pipeline_finished_at": "2026-01-01T10:05:00Z",
+        "pipeline_duration_seconds": 480.0,
+    }
+    source = _write(tmp_path / "job-a", [_result()], metadata)
+    output = tmp_path / "out"
+    sanitize([source], output)
+    data = json.loads(next(output.iterdir()).read_text(encoding="utf-8"))
+    params = {p["name"]: p["value"] for p in data["parameters"]}
+    assert params["pipeline_started_at"] == "2026-01-01T09:57:00Z"
+    assert params["pipeline_duration_seconds"] == "480.0"
+
+
+def test_pipeline_fields_fall_back_to_the_pytest_times(tmp_path: Path) -> None:
+    source = _write(tmp_path / "job-a", [_result()])
+    output = tmp_path / "out"
+    sanitize([source], output)
+    data = json.loads(next(output.iterdir()).read_text(encoding="utf-8"))
+    params = {p["name"]: p["value"] for p in data["parameters"]}
+    assert params["pipeline_started_at"] == METADATA["started_at"]
+    assert params["pipeline_duration_seconds"] == "300.0"
 
 
 def test_unknown_fields_attachments_and_details_are_not_copied(tmp_path: Path) -> None:

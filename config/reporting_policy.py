@@ -28,6 +28,8 @@ class ArtifactType(StrEnum):
 
 PROJECT_ALERTS_CHANNEL: Final = "project-private-test-alerts"
 STAKEHOLDERS_CHANNEL: Final = "eshop-stakeholders"
+# PR smoke feedback-time target (6.3); above the `pr_smoke` job timeout the CI run is red.
+PR_SMOKE_FEEDBACK_TARGET_MINUTES: Final = 10
 
 _NON_SENSITIVE_FAILURE_ARTIFACTS: Final = frozenset(ArtifactType)
 _NO_ARTIFACTS: Final[frozenset[ArtifactType]] = frozenset()

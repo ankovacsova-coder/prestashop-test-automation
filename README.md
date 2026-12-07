@@ -5,15 +5,15 @@ UI (Playwright for Python) and read-only Webservice API tests for the
 The binding specification is [`docs/test-automation-strategy-prestashop.md`](docs/test-automation-strategy-prestashop.md);
 rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 
-> Status: stage 6 – Webservice client, API and UI tests, reporting and artifact policy, and the
-> CI workflow `.github/workflows/tests.yml`. The Allure dashboard (`publish-dashboard`), the
-> registration and order-confirmation jobs, notifications, and triage workflows are not
-> implemented yet.
+> Status: stage 7 – Webservice client, API and UI tests, reporting and artifact policy, the
+> CI workflow `.github/workflows/tests.yml`, and the Allure Report 3 dashboard on GitHub Pages.
+> Deferred: the registration and order-confirmation jobs, notifications (`notify`), triage
+> records (`record-triage`), and `evaluate_pre_submission`.
 
 ## Prerequisites
 
 - Python 3.14 (`requires-python = ">=3.14,<3.15"` in `pyproject.toml`; CI resolves the same version).
-- Node.js LTS – only for the local Allure dashboard preview (added in a later stage, section 6.1).
+- Node.js (version in `.nvmrc`) – only for the local Allure dashboard preview (section 6.1).
   Running tests does not need Node.js.
 
 ## Install
@@ -102,6 +102,7 @@ steps that run tests (step-level `env`); retention values come from `config/repo
 | `quarantine` | after both nightly jobs, manual | `-m quarantine`, visible separate job |
 | `diagnostic` | manual (`suite` = `diagnostic`) | validated marker expression and browser |
 | `pre_submission-critical` | manual (`suite` = `pre_submission`) | all `p1`, serial |
+| `publish-dashboard` | after the test jobs (not for `diagnostic`, not for fork PRs) | sanitize, generate, check, publish to `gh-pages` |
 
 Test jobs run pytest through `scripts/run_pytest_with_infra_retry.py` (one retry only for a
 preflight-confirmed infrastructure failure, R-RETRY-02). Before any upload,
@@ -119,26 +120,85 @@ python -m scripts.check_marker_expression   # reads MARKER_EXPRESSION and BROWSE
 Done only by the repository owner on github.com; nothing here is automated.
 
 Actions in the workflow are pinned by full commit SHA with a version comment (`checkout` v7.0.1,
-`setup-python` v7.1.0, `upload-artifact` v7.0.2); update the SHA and the comment together.
+`setup-python` v7.1.0, `upload-artifact` v7.0.2, `download-artifact` v8.0.2, `setup-node`
+v7.2.0); update the SHA and the comment together.
 
 - [ ] **Repository secrets** (Settings → Secrets and variables → Actions → *Repository secrets*):
   `PRESTASHOP_READ_API_KEY`, `STANDARD_CUSTOMER_EMAIL`, `STANDARD_CUSTOMER_PASSWORD`.
   Use values for the training store only. No GitHub environment is used (section 5.2);
   do not create secrets in an environment and do not add variables with secret values.
 - [ ] **Actions enabled** for the repository (Settings → Actions → General → Allow all
-  actions, or allow `actions/*` at least: `checkout`, `setup-python`, `upload-artifact`).
+  actions, or allow `actions/*` at least: `checkout`, `setup-python`, `upload-artifact`,
+  `download-artifact`, `setup-node`).
 - [ ] **Fork pull request workflows**: require approval for all outside collaborators, and
   keep *Send secrets and variables to workflows from fork pull requests* **off**.
 - [ ] **Workflow permissions**: *Read repository contents and packages permissions*; leave
-  *Allow GitHub Actions to create and approve pull requests* **off**.
+  *Allow GitHub Actions to create and approve pull requests* **off**. Only `publish-dashboard`
+  requests `contents: write` in the workflow; do not raise the default.
 - [ ] **Artifact and log retention**: leave at or above the longest retention in
   `config/reporting_policy.py` (the workflow sets `retention-days` per artifact).
 - [ ] **Scheduled runs**: GitHub disables the cron after 60 days without repository activity;
   re-enable it in the Actions tab if it happens.
 - [ ] **Ruleset on `main`** (only after 5 consecutive green nightly runs, section 4.7):
   require status checks `test-code-checks` and `pr_smoke`, 0 required approvals, block force
-  pushes and deletion.
-- [ ] **Pages, webhooks, notification secrets**: not needed yet (`publish-dashboard` and
-  notifications are later stages).
+  pushes and deletion. Target `main` only: `publish-dashboard` force-pushes `gh-pages`.
+- [ ] **Pages** (after the first successful `publish-dashboard` run has created `gh-pages`):
+  Settings → Pages → *Deploy from a branch*, branch `gh-pages`, folder `/ (root)`.
+- [ ] **Webhooks, notification secrets**: not needed yet (notifications are deferred).
 - [ ] **After the first run**: open the run, confirm the job summary lists the artifacts link
   and the three `…-<job>` artifacts have the expected retention.
+
+## Allure dashboard (Stage 7)
+
+Dashboard: <https://ankovacsova-coder.github.io/prestashop-test-automation/>
+
+**Where the data comes from.** `publish-dashboard` runs after the test jobs (also when they
+fail, but not when the run is cancelled), never for the `diagnostic` suite and never for fork
+pull requests. It downloads the `raw-allure-results-<job>` and `junit-metadata-<job>`
+artifacts, sanitizes each job separately with `scripts/sanitize_allure_results.py` (allowlist,
+fail closed), merges the results per suite, restores `dashboard-history/<suite>/` from
+`gh-pages` (R-REP-03; the branch is created on the first run), runs `allure generate`
+(version pinned exactly in `package.json`/`package-lock.json`, configuration in
+`allurerc.mjs`), removes the analytics tag, prunes the history to the retention in
+`config/reporting_policy.py` (`scripts/prune_allure_history.py`), builds
+`dashboard-metrics.json` and `metrics.html` (`scripts/build_dashboard_metrics.py`), and runs
+`scripts/check_published_report.py` as the last step before publication. Only the R-REP-02
+content is pushed: `index.html`, `metrics.html`, `dashboard-metrics.json`, `reports/<suite>/`,
+`dashboard-history/<suite>/` and `.nojekyll`.
+
+**Metrics (6.3).** *PR smoke feedback time* comes from `run-metadata.json` (start of the
+`pr_smoke` job to the end of pytest; runner queue time is not included) against the 10-minute
+target and the 15-minute job timeout. *Test stability* lists, per stable test ID, the statuses,
+retries and status changes from the Allure history. Metrics that need triage records show
+*no triage data yet* until `record-triage` exists; no values are invented.
+
+**Who has access and why public publishing is acceptable.** The repository and its Pages site
+are public, so anyone with the URL can read the dashboard; an unguessable URL is not access
+control. This is acceptable because only sanitized aggregates are published (R-ART-09,
+R-REP-02): test names, statuses, durations, retry counts, markers, the commit SHA and the CI
+run link. No attachments, error messages, stack traces, request/response data, screenshots,
+URLs with query strings, credentials or personal data are published. Failure details stay in
+the restricted, short-lived workflow artifacts that only repository collaborators can download.
+`check_published_report.py` fails the job (and nothing is pushed) on any CI secret value,
+personal data pattern, forbidden file, unexpected binary, or analytics snippet.
+
+Allure 3 adds a Google Analytics tag to every generated `index.html`; it is removed by
+`scripts/strip_report_analytics.py` right after generation, and the check fails if any
+`googletagmanager`/`gtag(` remains. `allure generate` runs with an empty environment so that
+Allure does not collect branch names, run URLs or git history into the public report.
+
+Publication is serialized (`concurrency: gh-pages`, never cancelled) and pushes with
+`--force-with-lease`; if `gh-pages` changed in between, the push is rejected and the job fails
+visibly without a retry – rerun the job.
+
+Local preview (Node.js from `.nvmrc`; uses sanitized results only):
+
+```powershell
+python -m scripts.sanitize_allure_results --input allure-results
+npm ci
+npx allure generate allure-dashboard-results --clean
+npx allure open
+```
+
+The local report is written to `allure-report/reports/local/` (git-ignored); `npx allure open`
+serves it (add `--host 127.0.0.1` to keep the server local to your machine).

@@ -4,6 +4,7 @@ Only allowlisted fields are written, and the result is scanned for leaks before 
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +16,9 @@ from support.redaction import find_leaks, redact_text, strip_query
 RETRY_CLASSIFICATIONS: Final = frozenset({"none", "retry_eligible_infrastructure", "not_eligible"})
 RETRY_CLASSIFICATION_VAR: Final = "RETRY_CLASSIFICATION"
 TRIGGER_VAR: Final = "GITHUB_EVENT_NAME"
+# Written by the first step of every CI test job (`date -u`); runner queue time is not included.
+PIPELINE_STARTED_AT_VAR: Final = "PIPELINE_STARTED_AT"
+_ISO_UTC: Final = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _OUTCOMES: Final = {
     0: "passed",
     1: "failed",
@@ -47,6 +51,20 @@ def ci_run_url(environ: Mapping[str, str]) -> str | None:
     return strip_query(f"{server}/{repository}/actions/runs/{run_id}")
 
 
+def pipeline_started_at(
+    environ: Mapping[str, str], started_at: datetime, finished_at: datetime
+) -> datetime:
+    """Job start from `PIPELINE_STARTED_AT`; the pytest start when it is missing or invalid."""
+    value = environ.get(PIPELINE_STARTED_AT_VAR, "").strip()
+    if not _ISO_UTC.fullmatch(value):
+        return started_at
+    try:
+        moment = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return started_at
+    return moment if moment <= finished_at else started_at
+
+
 def retry_classification(environ: Mapping[str, str]) -> str:
     value = environ.get(RETRY_CLASSIFICATION_VAR, "none").strip()
     return value if value in RETRY_CLASSIFICATIONS else "none"
@@ -66,10 +84,14 @@ def build_run_metadata(
     test_ref: str | None,
     environ: Mapping[str, str],
 ) -> dict[str, Any]:
+    pipeline_start = pipeline_started_at(environ, started_at, finished_at)
     return {
         "started_at": iso_utc(started_at),
         "finished_at": iso_utc(finished_at),
         "duration_seconds": round((finished_at - started_at).total_seconds(), 1),
+        "pipeline_started_at": iso_utc(pipeline_start),
+        "pipeline_finished_at": iso_utc(finished_at),
+        "pipeline_duration_seconds": round((finished_at - pipeline_start).total_seconds(), 1),
         "run_url": ci_run_url(environ),
         "trigger": environ.get(TRIGGER_VAR) or "local",
         "suite": suite,
@@ -107,6 +129,7 @@ def render_summary(metadata: Mapping[str, Any]) -> str:
         ("Browser", f"{metadata['browser'] or '-'} {metadata['browser_version'] or ''}".strip()),
         ("Workers", str(metadata["worker_count"])),
         ("Duration", f"{metadata['duration_seconds']} s"),
+        ("Pipeline duration", f"{metadata.get('pipeline_duration_seconds', '-')} s"),
         ("Test SHA", str(metadata["test_sha"] or "unknown")),
         ("Ref", str(metadata["test_ref"] or "unknown")),
         ("Run", str(metadata["run_url"] or "local run")),

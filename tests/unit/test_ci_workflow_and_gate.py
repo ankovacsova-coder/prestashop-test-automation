@@ -136,14 +136,22 @@ def _jobs() -> dict[str, str]:
 def test_expected_jobs_exist() -> None:
     assert set(_jobs()) == {
         "test-code-checks", "pr_smoke", "nightly-api", "nightly-ui",
-        "quarantine", "diagnostic", "pre_submission-critical",
+        "quarantine", "diagnostic", "pre_submission-critical", "publish-dashboard",
     }  # fmt: skip
+
+
+TEST_JOBS = ("pr_smoke", "nightly-api", "nightly-ui", "quarantine", "diagnostic",
+             "pre_submission-critical")  # fmt: skip
 
 
 def test_default_permissions_are_read_only() -> None:
     header = TEXT.split("\njobs:\n", 1)[0]
     assert re.search(r"^permissions:\n  contents: read\n(?!  )", header, re.MULTILINE)
-    assert not re.search(r"^\s+permissions:", TEXT.split("\njobs:\n", 1)[1], re.MULTILINE)
+    for name, body in _jobs().items():
+        if name == "publish-dashboard":
+            assert re.search(r"^    permissions:\n      contents: write\n(?!      )", body, re.M)
+        else:
+            assert not re.search(r"^\s+permissions:", body, re.MULTILINE), name
 
 
 def test_forbidden_constructs_are_absent() -> None:
@@ -166,6 +174,7 @@ def test_timeouts_match_the_strategy() -> None:
         "pre_submission-critical": JOB_TIMEOUT_MINUTES["pre_submission"],
         "quarantine": CI_ONLY_JOB_TIMEOUT_MINUTES["quarantine"],
         "diagnostic": CI_ONLY_JOB_TIMEOUT_MINUTES["diagnostic"],
+        "publish-dashboard": CI_ONLY_JOB_TIMEOUT_MINUTES["publish_dashboard"],
     }
     for name, body in _jobs().items():
         assert f"timeout-minutes: {expected[name]}\n" in body, name
@@ -260,3 +269,84 @@ def test_summary_states_withheld_artifacts_when_the_leak_gate_failed(tmp_path: P
     ok = summary.render(tmp_path, {**env, "LEAK_GATE_OUTCOME": "success"}, None)
     assert "#artifacts" in ok
     assert "withheld" not in ok
+
+
+# --- dashboard publication (6.1-6.3, R-REP-02, R-REP-03) ---------------------------------------
+
+
+def _steps(body: str) -> list[str]:
+    return body.split("\n      - ")[1:]
+
+
+def test_every_test_job_records_the_pipeline_start_first() -> None:
+    jobs = _jobs()
+    for name in TEST_JOBS:
+        first = _steps(jobs[name])[0]
+        assert first.startswith("name: Record pipeline start"), name
+        assert "PIPELINE_STARTED_AT=" in first, name
+        assert "$GITHUB_ENV" in first, name
+    assert "PIPELINE_STARTED_AT" not in jobs["test-code-checks"]
+
+
+def test_publish_runs_after_tests_but_never_for_diagnostic_or_forks() -> None:
+    body = _jobs()["publish-dashboard"]
+    needs = re.search(r"^    needs: \[(.*)\]$", body, re.MULTILINE)
+    assert needs
+    assert {n.strip() for n in needs.group(1).split(",")} == set(TEST_JOBS) - {"diagnostic"}
+    condition = body.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0]
+    assert "!cancelled()" in condition
+    assert "always()" not in condition
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
+    assert "inputs.suite != 'diagnostic'" in condition
+    assert "push" not in condition
+
+
+def test_publish_concurrency_never_cancels() -> None:
+    body = _jobs()["publish-dashboard"]
+    assert "    concurrency:\n      group: gh-pages\n      cancel-in-progress: false\n" in body
+
+
+def test_publish_token_is_only_in_the_push_step() -> None:
+    body = _jobs()["publish-dashboard"]
+    assert "persist-credentials: false" in body
+    holders = [s for s in _steps(body) if "GITHUB_TOKEN" in s or "github.token" in s]
+    assert len(holders) == 1
+    assert holders[0].startswith("name: Publish to gh-pages")
+    assert "--force-with-lease=" in holders[0]
+    assert "secrets.GITHUB_TOKEN" in holders[0]
+
+
+def test_publish_pipeline_order_and_checks() -> None:
+    steps = _steps(_jobs()["publish-dashboard"])
+    order = [
+        "download-artifact",
+        "scripts.sanitize_allure_results",
+        "refs/heads/gh-pages",
+        "npm ci --ignore-scripts",
+        "allure generate",
+        "scripts.strip_report_analytics",
+        "scripts.prune_allure_history",
+        "scripts.build_dashboard_metrics",
+        "scripts.check_published_report",
+        "commit -q",
+        "git -C site push",
+    ]
+    positions = [next(i for i, s in enumerate(steps) if marker in s) for marker in order]
+    assert positions == sorted(positions)
+    check = next(s for s in steps if "scripts.check_published_report" in s)
+    for name in (
+        "PRESTASHOP_READ_API_KEY",
+        "STANDARD_CUSTOMER_EMAIL",
+        "STANDARD_CUSTOMER_PASSWORD",
+    ):
+        assert f"{name}: ${{{{ secrets.{name} }}}}" in check
+    assert positions[-2] == positions[-3] + 1
+
+
+def test_publish_restores_only_published_content_and_cleans_the_generate_env() -> None:
+    body = _jobs()["publish-dashboard"]
+    assert "for keep in dashboard-history reports pre-submission; do" in body
+    assert "env -i " in body
+    assert "GIT_DIR=/nonexistent" in body
+    assert "pattern: '{raw-allure-results,junit-metadata}-*'" in body
+    assert "pr_smoke|nightly|quarantine|pre_submission) ;;" in body

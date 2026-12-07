@@ -87,6 +87,9 @@ jobs:
       TEST_ENV: ${{ inputs.test_env || 'training' }}
       TEST_SUITE: pr_smoke
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -158,6 +161,9 @@ jobs:
       TEST_ENV: ${{ inputs.test_env || 'training' }}
       TEST_SUITE: nightly
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -235,6 +241,9 @@ jobs:
       TEST_ENV: ${{ inputs.test_env || 'training' }}
       TEST_SUITE: nightly
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -320,6 +329,9 @@ jobs:
       TEST_ENV: ${{ inputs.test_env || 'training' }}
       TEST_SUITE: quarantine
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -403,6 +415,9 @@ jobs:
       MARKER_EXPRESSION: ${{ inputs.marker }}
       BROWSER: ${{ inputs.browser }}
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -485,6 +500,9 @@ jobs:
       TEST_ENV: ${{ inputs.test_env || 'training' }}
       TEST_SUITE: pre_submission
     steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -552,3 +570,172 @@ jobs:
             test-results/artifacts/
           retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
           if-no-files-found: ignore
+
+  publish-dashboard:
+    # Allure Report 3 dashboard on gh-pages (6.1-6.3, R-REP-02, R-REP-03). Runs after the test
+    # jobs even when they fail; never for the diagnostic suite (its results are not published)
+    # and never for fork pull requests. Only sanitized, allowlisted content is published.
+    needs: [pr_smoke, nightly-api, nightly-ui, quarantine, pre_submission-critical]
+    if: >-
+      ${{ !cancelled()
+      && ((github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository)
+      || github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.suite != 'diagnostic')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One writer to gh-pages at a time; a queued publication is never cancelled.
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e .
+      - name: Download raw results and run metadata
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: '{raw-allure-results,junit-metadata}-*'
+          path: artifacts/
+      - name: Sanitize each job and merge per suite
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          found=false
+          for raw in artifacts/raw-allure-results-*/; do
+            job="$(basename "$raw")"
+            job="${job#raw-allure-results-}"
+            results=("$raw"*-result.json)
+            if [ "${#results[@]}" -eq 0 ]; then
+              echo "::notice title=Dashboard::${job}: no results to publish"
+              continue
+            fi
+            mkdir -p "work/raw/${job}"
+            cp -R "$raw". "work/raw/${job}/"
+            if [ ! -f "work/raw/${job}/run-metadata.json" ] \
+              && [ -f "artifacts/junit-metadata-${job}/test-results/run-metadata.json" ]; then
+              cp "artifacts/junit-metadata-${job}/test-results/run-metadata.json" "work/raw/${job}/"
+            fi
+            suite="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["suite"])' \
+              "work/raw/${job}/run-metadata.json")"
+            case "$suite" in
+              pr_smoke|nightly|quarantine|pre_submission) ;;
+              *) echo "::error title=Dashboard::${job}: suite is not published"; exit 1 ;;
+            esac
+            python -m scripts.sanitize_allure_results \
+              --input "work/raw/${job}" --output "work/sanitized/${job}"
+            mkdir -p "dashboard-input/${suite}"
+            cp "work/sanitized/${job}/"*-result.json "dashboard-input/${suite}/"
+            found=true
+          done
+          if [ "$found" = false ] && [ -n "$(ls -A artifacts 2>/dev/null || true)" ]; then
+            echo "::warning title=Dashboard::no raw-allure-results-* folder found; nothing published"
+          fi
+          echo "found=${found}" >> "$GITHUB_OUTPUT"
+      - name: Restore published history from gh-pages
+        # R-REP-03: history continues from the previous publication. The repository is public,
+        # so this read needs no token. The first run finds no branch and starts empty.
+        id: restore
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          lease="$(git ls-remote --heads "$remote" gh-pages | cut -f1)"
+          echo "lease=${lease}" >> "$GITHUB_OUTPUT"
+          mkdir -p site
+          if [ -z "$lease" ]; then
+            echo "::notice title=Dashboard::gh-pages does not exist yet; it is created by this run"
+            exit 0
+          fi
+          git init -q pages-old
+          git -C pages-old fetch -q --depth 1 "$remote" refs/heads/gh-pages
+          test "$(git -C pages-old rev-parse FETCH_HEAD)" = "$lease"
+          git -C pages-old checkout -q FETCH_HEAD
+          for keep in dashboard-history reports pre-submission; do
+            if [ -d "pages-old/${keep}" ]; then
+              cp -R "pages-old/${keep}" site/
+            fi
+          done
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install Allure
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        run: npm ci --ignore-scripts
+      - name: Generate reports
+        # Empty environment: Allure must not collect CI context (branch names, run links with
+        # query strings) or git history into the public report (R-ART-09).
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for input in dashboard-input/*/; do
+            suite="$(basename "$input")"
+            env -i PATH="$PATH" HOME="$HOME" ALLURE_SUITE="$suite" DASHBOARD_SITE_DIR=site \
+              GIT_DIR=/nonexistent npx --no-install allure generate "$input" --clean
+            python -m scripts.strip_report_analytics "site/reports/${suite}"
+          done
+      - name: Prune history
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for history in site/dashboard-history/*/; do
+            python -m scripts.prune_allure_history --suite "$(basename "$history")"
+          done
+      - name: Build dashboard metrics
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        run: |
+          python -m scripts.build_dashboard_metrics --site site --input dashboard-input
+          touch site/.nojekyll
+      - name: Check published report
+        # Last check before publication; any finding fails the job and nothing is pushed.
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        env:
+          PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
+          STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
+          STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
+        run: python -m scripts.check_published_report site
+      - name: Commit site
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C site init -q -b gh-pages
+          git -C site add -A
+          git -C site -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "dashboard: ${GITHUB_WORKFLOW} run ${GITHUB_RUN_ID}"
+      - name: Publish to gh-pages
+        # The lease rejects the push when gh-pages changed since the restore (or appeared on the
+        # first run); the job then fails visibly and is not retried.
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LEASE: ${{ steps.restore.outputs.lease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C site push -q --force-with-lease="gh-pages:${LEASE}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            HEAD:refs/heads/gh-pages
+      - name: Job summary
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        run: >-
+          echo "Dashboard: https://ankovacsova-coder.github.io/prestashop-test-automation/"
+          >> "$GITHUB_STEP_SUMMARY"

@@ -41,12 +41,16 @@ ALLOWED_TAGS: Final = AREA_TAGS | PRIORITY_TAGS | SUITE_TAGS
 ALLOWED_STATUSES: Final = frozenset({"passed", "failed", "broken", "skipped"})
 FAILURE_CLASSIFICATION: Final = "awaiting_analysis"
 _METADATA_FIELDS: Final = {
-    "test_sha": "test_sha",
-    "pipeline_started_at": "started_at",
-    "pipeline_finished_at": "finished_at",
-    "pipeline_duration_seconds": "duration_seconds",
-    "trigger": "trigger",
+    "test_sha": ("test_sha",),
+    "pipeline_started_at": ("pipeline_started_at", "started_at"),
+    "pipeline_finished_at": ("pipeline_finished_at", "finished_at"),
+    "pipeline_duration_seconds": ("pipeline_duration_seconds", "duration_seconds"),
+    "trigger": ("trigger",),
 }
+
+
+def _metadata_value(metadata: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    return next((metadata[key] for key in keys if metadata.get(key) is not None), None)
 
 
 class SanitizationError(Exception):
@@ -129,7 +133,7 @@ def sanitize_result(
         "failure_classification": (
             FAILURE_CLASSIFICATION if status in {"failed", "broken"} else "none"
         ),
-        **{name: metadata.get(source_key) for name, source_key in _METADATA_FIELDS.items()},
+        **{name: _metadata_value(metadata, keys) for name, keys in _METADATA_FIELDS.items()},
     }
     result: dict[str, Any] = {
         "uuid": test_id,
@@ -141,8 +145,10 @@ def sanitize_result(
         "start": start,
         "stop": stop,
         "labels": labels,
+        # Run-varying values are excluded from the Allure 3 test identity; otherwise every run
+        # would appear as a new test and history, retries and trends would break.
         "parameters": [
-            {"name": key, "value": "" if value is None else str(value)}
+            {"name": key, "value": "" if value is None else str(value), "excluded": True}
             for key, value in params.items()
         ],
         "links": [],

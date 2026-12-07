@@ -1,0 +1,13 @@
+{
+  "name": "prestashop-test-automation-dashboard",
+  "private": true,
+  "description": "Allure Report 3 CLI for the sanitized test dashboard (strategy 6.1).",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "devDependencies": {
+    "allure": "3.33.0"
+  }
+}
