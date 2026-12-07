@@ -16,6 +16,7 @@ pytest_plugins = [
     "fixtures.artifact_fixtures",
     "fixtures.cart_fixtures",
     "fixtures.checkout_fixtures",
+    "fixtures.customer_fixtures",
     "fixtures.locale_fixtures",
 ]
 

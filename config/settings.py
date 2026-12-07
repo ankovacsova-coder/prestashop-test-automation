@@ -87,10 +87,24 @@ FORBIDDEN_ARTIFACT_PATTERNS: Final = (
 REGISTRATION_EMAIL_DOMAIN: Final = "example.com"
 REGISTRATION_EMAIL_PREFIX: Final = "ps-reg"
 
+# Controlled registration exception (R-STATE-02, R-STATE-04). The workflow mirrors the concurrency
+# group into REGISTRATION_LOCK because GitHub does not expose the group at runtime.
+REGISTRATION_SUITE: Final = "scheduled_registration"
+REGISTRATION_JOB: Final = "scheduled_registration"
+REGISTRATION_CRON: Final = "0 6 * * 1"
+REGISTRATION_MARKER_EXPRESSION: Final = "registration"
+REGISTRATION_LOCK_VAR: Final = "REGISTRATION_LOCK"
+REGISTRATION_LOCK_GROUP: Final = "prestashop-registration"
+NIGHTLY_CRON: Final = "0 1 * * *"
+
 # Guest checkout email: ps-guest-<UTC date>-<run_id>-<n>@example.com. A guest record cannot sign in
 # and is an accepted side effect of guest checkout, not an account (R-STATE-01).
 GUEST_EMAIL_DOMAIN: Final = "example.com"
 GUEST_EMAIL_PREFIX: Final = "ps-guest"
+
+# Generated identifiers that are redacted in-process and must never appear in any run output or
+# published file (R-ART-06, R-ART-09).
+GENERATED_IDENTIFIER_PREFIXES: Final = (f"{REGISTRATION_EMAIL_PREFIX}-", f"{GUEST_EMAIL_PREFIX}-")
 
 
 class ConfigurationError(Exception):

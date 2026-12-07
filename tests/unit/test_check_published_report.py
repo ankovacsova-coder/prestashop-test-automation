@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from config.settings import PROJECT_ROOT
+from config.settings import GENERATED_IDENTIFIER_PREFIXES, PROJECT_ROOT
 from scripts.check_published_report import (
     CheckError,
     check_site,
@@ -130,6 +130,44 @@ def test_keywords_in_data_files_fail(tmp_path: Path, vendor: frozenset[str], tex
     (site / "metrics.html").write_text(f"<html>{text}</html>")
 
     assert "sensitive_keyword" in check_site(site, vendor, ENV)["metrics.html"]
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "reports/scheduled_registration/data/result.json",
+        "dashboard-history/nightly/history.jsonl",
+        "metrics.html",
+    ],
+)
+def test_generated_identifiers_fail_anywhere_in_the_site(
+    tmp_path: Path, vendor: frozenset[str], relative: str
+) -> None:
+    # Prefixes are looped, not parametrized, so they never appear in this run's own results.
+    for index, prefix in enumerate(GENERATED_IDENTIFIER_PREFIXES):
+        site = _site(tmp_path / str(index))
+        target = site / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"name": f"{prefix}2026-12-07-1"}))
+
+        assert "generated_identifier" in check_site(site, vendor, ENV)[relative]
+
+
+def test_generated_identifier_in_a_vendor_asset_fails(tmp_path: Path) -> None:
+    js = f"var a='{GENERATED_IDENTIFIER_PREFIXES[0]}';".encode()
+    node_modules = _node_modules(tmp_path)
+    with tarfile.open(
+        node_modules / "@allurereport" / "plugin-awesome" / "dist" / "static" / "report.tar", "a"
+    ) as archive:
+        info = tarfile.TarInfo("app-2.js")
+        info.size = len(js)
+        archive.addfile(info, io.BytesIO(js))
+    site = _site(tmp_path)
+    (site / "reports" / "nightly" / "app-2.js").write_bytes(js)
+
+    problems = check_site(site, vendor_hashes(node_modules, VERSION), ENV)
+
+    assert problems == {"reports/nightly/app-2.js": ["generated_identifier"]}
 
 
 @pytest.mark.parametrize(

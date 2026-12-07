@@ -5,7 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from config.settings import CI_ONLY_JOB_TIMEOUT_MINUTES, JOB_TIMEOUT_MINUTES, PROJECT_ROOT
+from config import settings
+from config.settings import (
+    CI_ONLY_JOB_TIMEOUT_MINUTES,
+    JOB_TIMEOUT_MINUTES,
+    NIGHTLY_CRON,
+    PROJECT_ROOT,
+    REGISTRATION_CRON,
+    REGISTRATION_LOCK_GROUP,
+    REGISTRATION_LOCK_VAR,
+)
 from scripts import check_run_outputs as gate
 from scripts import write_job_summary as summary
 
@@ -121,6 +130,59 @@ def test_summary_without_junit_does_not_fail(tmp_path: Path) -> None:
     assert isinstance(summary.render(tmp_path, {}, None), str)
 
 
+def _registration_run(tmp_path: Path, outcome: str, failing: bool) -> str:
+    case = (
+        '<testcase classname="tests.ui.test_registration" name="test_new_customer_registers">'
+        + ('<failure message="ps-reg-x@example.com"/>' if failing else "")
+        + "</testcase>"
+    )
+    _write(tmp_path / "junit.xml", f"<testsuites><testsuite>{case}</testsuite></testsuites>")
+    _write(tmp_path / settings.RUN_METADATA_FILE, f'{{"suite": "x", "outcome": "{outcome}"}}')
+    env = {
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_RUN_ID": "987654",
+        "LEAK_GATE_OUTCOME": "success",
+    }
+    return summary.render(tmp_path, env, "scheduled_registration")
+
+
+@pytest.mark.parametrize(("outcome", "failing"), [("failed", True), ("passed", False)])
+def test_registration_summary_is_a_safe_text_only(
+    tmp_path: Path, outcome: str, failing: bool
+) -> None:
+    # R-STATE-05: run_id plus one statement; no test names, messages, links, or artifacts.
+    text = _registration_run(tmp_path, outcome, failing)
+    assert "run_id: `987654`" in text
+    for forbidden in ("test_new_customer", "ps-reg", "example.com", "http", "#artifacts"):
+        assert forbidden not in text
+    uncertain = "Uncertain account state" in text
+    assert uncertain is failing
+    assert ("Registration and sign-in to the new account passed." in text) is not failing
+
+
+def test_registration_summary_never_claims_success_without_a_passed_outcome(
+    tmp_path: Path,
+) -> None:
+    assert "Uncertain account state" in _registration_run(tmp_path, "no_tests_collected", False)
+
+
+def test_generated_identifiers_fail_only_when_forbidden(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Prefixes are looped, not parametrized, so they never appear in this run's own results.
+    for index, prefix in enumerate(settings.GENERATED_IDENTIFIER_PREFIXES):
+        out = tmp_path / str(index)
+        _write(out / "a-result.json", f'{{"name": "{prefix}2026-12-07-1"}}')
+        assert gate.scan_directories([out], {}) == {}
+        assert gate.scan_directories([out], {}, settings.GENERATED_IDENTIFIER_PREFIXES) == {
+            (out / "a-result.json").as_posix(): ["generated_identifier"]
+        }
+        assert gate.main(["--forbid-generated-identifiers", str(out)]) == 1
+        assert "2026-12-07" not in capsys.readouterr().err
+        assert gate.main([str(out)]) == 0
+
+
 # --- workflow structure ------------------------------------------------------------------------
 
 RAW = WORKFLOW.read_text(encoding="utf-8")
@@ -136,12 +198,13 @@ def _jobs() -> dict[str, str]:
 def test_expected_jobs_exist() -> None:
     assert set(_jobs()) == {
         "test-code-checks", "pr_smoke", "nightly-api", "nightly-ui",
-        "quarantine", "diagnostic", "pre_submission-critical", "publish-dashboard",
+        "quarantine", "diagnostic", "pre_submission-critical", "scheduled_registration",
+        "publish-dashboard",
     }  # fmt: skip
 
 
 TEST_JOBS = ("pr_smoke", "nightly-api", "nightly-ui", "quarantine", "diagnostic",
-             "pre_submission-critical")  # fmt: skip
+             "pre_submission-critical", "scheduled_registration")  # fmt: skip
 
 
 def test_default_permissions_are_read_only() -> None:
@@ -174,6 +237,7 @@ def test_timeouts_match_the_strategy() -> None:
         "pre_submission-critical": JOB_TIMEOUT_MINUTES["pre_submission"],
         "quarantine": CI_ONLY_JOB_TIMEOUT_MINUTES["quarantine"],
         "diagnostic": CI_ONLY_JOB_TIMEOUT_MINUTES["diagnostic"],
+        "scheduled_registration": JOB_TIMEOUT_MINUTES["scheduled_registration"],
         "publish-dashboard": CI_ONLY_JOB_TIMEOUT_MINUTES["publish_dashboard"],
     }
     for name, body in _jobs().items():
@@ -227,14 +291,132 @@ def test_triggers() -> None:
     header = TEXT.split("\njobs:\n", 1)[0]
     for trigger in ("pull_request:", "push:", "schedule:", "workflow_dispatch:"):
         assert trigger in header
-    assert re.search(r"cron: '\d+ \d+ \* \* \*'", header)
+    assert re.findall(r"cron: '([^']+)'", header) == [NIGHTLY_CRON, REGISTRATION_CRON]
 
 
 def test_ui_is_serial_and_api_parallelism_is_capped() -> None:
     jobs = _jobs()
     assert "--maxprocesses 4" in jobs["nightly-api"]
-    for name in ("pr_smoke", "nightly-ui", "quarantine", "diagnostic", "pre_submission-critical"):
+    for name in (
+        "pr_smoke",
+        "nightly-ui",
+        "quarantine",
+        "diagnostic",
+        "pre_submission-critical",
+        "scheduled_registration",
+    ):
         assert "-n " not in jobs[name], name
+
+
+# --- scheduled registration (R-STATE-02, R-STATE-04, R-STATE-05, R-STATE-06) -------------------
+
+
+def test_registration_is_never_dispatchable() -> None:
+    header = TEXT.split("\njobs:\n", 1)[0]
+    options = re.search(r"options: \[(.*)\]", header)
+    assert options
+    assert "registration" not in options.group(1)
+    body = _jobs()["scheduled_registration"]
+    condition = re.search(r"^    if: (.*)$", body, re.MULTILINE)
+    assert condition
+    assert condition.group(1) == (
+        "${{ github.event_name == 'schedule' && github.event.schedule == '0 6 * * 1' }}"
+    )
+
+
+def test_registration_job_has_its_own_lock_and_mirrors_it() -> None:
+    body = _jobs()["scheduled_registration"]
+    assert (
+        f"    concurrency:\n      group: {REGISTRATION_LOCK_GROUP}\n"
+        "      cancel-in-progress: false\n"
+    ) in body
+    group = re.search(r"^      group: (\S+)$", body, re.MULTILINE)
+    lock = re.search(rf"^      {REGISTRATION_LOCK_VAR}: (\S+)$", body, re.MULTILINE)
+    assert group
+    assert lock
+    assert lock.group(1) == group.group(1)
+    assert "      TEST_SUITE: scheduled_registration\n" in body
+
+
+def test_registration_job_runs_once_without_retry_or_secrets() -> None:
+    body = _jobs()["scheduled_registration"]
+    run = next(s for s in _steps(body) if s.startswith("name: Run tests"))
+    assert run.rstrip().endswith("run: python -m pytest tests/ui -m registration")
+    assert "run_pytest_with_infra_retry" not in body
+    assert "--reruns" not in body
+    assert "secrets." not in body
+    assert "--suite scheduled_registration" in body
+    assert "test-results/artifacts/" not in body
+    assert "retry-first-attempt" not in body
+
+
+def test_generated_identifiers_are_forbidden_in_state_changing_outputs() -> None:
+    jobs = _jobs()
+    for name in ("scheduled_registration", "nightly-ui"):
+        gate_step = next(s for s in _steps(jobs[name]) if s.startswith("name: Leak gate"))
+        assert "check_run_outputs --forbid-generated-identifiers" in gate_step, name
+
+
+def _evaluate(condition: str, context: dict[str, str]) -> bool:
+    """Evaluates a workflow `if` expression for the given event; enough for this workflow only."""
+    expression = condition.strip()
+    expression = expression.removeprefix("${{").removesuffix("}}")
+    expression = re.sub(r"\s+", " ", expression)
+    expression = expression.replace("!cancelled()", "True").replace("always()", "True")
+    for key, value in context.items():
+        expression = expression.replace(key, repr(value))
+    expression = expression.replace("&&", " and ").replace("||", " or ")
+    expression = re.sub(r"!(?!=)", " not ", expression)
+    assert re.fullmatch(r"[\w\s'()=!.*/-]*", expression), expression
+    return bool(eval(expression, {"__builtins__": {}}, {}))
+
+
+def _job_condition(body: str) -> str:
+    folded = re.search(r"^    if: >-\n(.*?)\n    (?=\S)", body, re.MULTILINE | re.DOTALL)
+    if folded:
+        return folded.group(1)
+    single = re.search(r"^    if: (.*)$", body, re.MULTILINE)
+    return single.group(1) if single else "True"
+
+
+def _started_jobs(event: str, schedule: str = "", suite: str = "") -> set[str]:
+    context = {
+        "github.event.pull_request.head.repo.full_name": "o/r",
+        "github.repository": "o/r",
+        "github.event_name": event,
+        "github.event.schedule": schedule,
+        "inputs.suite": suite,
+    }
+    return {
+        name
+        for name, body in _jobs().items()
+        if name != "test-code-checks" and _evaluate(_job_condition(body), context)
+    }
+
+
+def test_the_weekly_cron_starts_only_registration_and_its_dashboard_record() -> None:
+    assert _started_jobs("schedule", REGISTRATION_CRON) == {
+        "scheduled_registration",
+        "publish-dashboard",
+    }
+
+
+def test_the_nightly_cron_never_starts_registration() -> None:
+    assert _started_jobs("schedule", NIGHTLY_CRON) == {
+        "nightly-api",
+        "nightly-ui",
+        "quarantine",
+        "publish-dashboard",
+    }
+
+
+@pytest.mark.parametrize(
+    "suite", ["pr_smoke", "nightly", "quarantine", "diagnostic", "pre_submission"]
+)
+def test_dispatch_and_pull_requests_never_start_registration(suite: str) -> None:
+    assert "scheduled_registration" not in _started_jobs("workflow_dispatch", suite=suite)
+    assert "scheduled_registration" not in _started_jobs("pull_request")
+    assert "scheduled_registration" not in _started_jobs("push")
 
 
 def test_suite_marker_expressions_match_the_strategy() -> None:
@@ -359,4 +541,4 @@ def test_publish_restores_only_published_content_and_cleans_the_generate_env() -
     assert "env -i " in body
     assert "GIT_DIR=/nonexistent" in body
     assert "pattern: '{raw-allure-results,junit-metadata}-*'" in body
-    assert "pr_smoke|nightly|quarantine|pre_submission) ;;" in body
+    assert "pr_smoke|nightly|quarantine|pre_submission|scheduled_registration) ;;" in body

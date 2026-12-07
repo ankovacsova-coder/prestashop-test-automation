@@ -9,7 +9,12 @@ on:
   push:
     branches: [main]
   schedule:
+    # Nightly suites. Each scheduled job checks github.event.schedule, so a cron starts only its
+    # own jobs.
     - cron: '0 1 * * *'
+    # scheduled_registration only, Monday 06:00 UTC (R-STATE-02). The project author removes this
+    # entry after the project is submitted. It is never offered as a workflow_dispatch suite.
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       suite:
@@ -155,7 +160,7 @@ jobs:
 
   nightly-api:
     if: >-
-      ${{ github.event_name == 'schedule'
+      ${{ (github.event_name == 'schedule' && github.event.schedule == '0 1 * * *')
       || (github.event_name == 'workflow_dispatch' && inputs.suite == 'nightly') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -231,7 +236,7 @@ jobs:
 
   nightly-ui:
     if: >-
-      ${{ github.event_name == 'schedule'
+      ${{ (github.event_name == 'schedule' && github.event.schedule == '0 1 * * *')
       || (github.event_name == 'workflow_dispatch' && inputs.suite == 'nightly') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -278,7 +283,8 @@ jobs:
           PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
           STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
-        run: python -m scripts.check_run_outputs
+        # Guest checkout emails (ps-guest-) are redacted in-process; any match fails the gate.
+        run: python -m scripts.check_run_outputs --forbid-generated-identifiers
       - name: Job summary
         if: ${{ always() }}
         env:
@@ -319,7 +325,8 @@ jobs:
     # !cancelled() instead of always(): cancelling the run must not start further load.
     needs: [nightly-api, nightly-ui]
     if: >-
-      ${{ !cancelled() && (github.event_name == 'schedule'
+      ${{ !cancelled() && ((github.event_name == 'schedule'
+      && github.event.schedule == '0 1 * * *')
       || (github.event_name == 'workflow_dispatch'
       && (inputs.suite == 'nightly' || inputs.suite == 'quarantine'))) }}
     runs-on: ubuntu-latest
@@ -575,16 +582,95 @@ jobs:
           retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
           if-no-files-found: ignore
 
+  scheduled_registration:
+    # Controlled registration exception (R-STATE-02, R-STATE-04, R-STATE-05). Started only by the
+    # weekly cron; never by PR, push, nightly, fork, or workflow_dispatch. One worker, own lock,
+    # pytest called directly (never the infrastructure retry wrapper), no secrets, only a safe
+    # text summary (R-STATE-06, R-ART-02). Blocks nothing.
+    if: ${{ github.event_name == 'schedule' && github.event.schedule == '0 6 * * 1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: prestashop-registration
+      cancel-in-progress: false
+    env:
+      TEST_ENV: training
+      TEST_SUITE: scheduled_registration
+      # Mirrors the concurrency group above; registration_enabled requires it (R-STATE-04).
+      REGISTRATION_LOCK: prestashop-registration
+    steps:
+      - name: Record pipeline start
+        # Pipeline start for the dashboard metrics (6.3); runner queue time is not included.
+        run: echo "PIPELINE_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Reporting policy
+        id: policy
+        run: python -m scripts.export_reporting_policy --suite scheduled_registration
+      - name: Run tests
+        id: tests
+        run: python -m pytest tests/ui -m registration
+      - name: Leak gate
+        id: leakcheck
+        if: ${{ always() }}
+        # No secrets in this job: the generated registration email (ps-reg-) is redacted
+        # in-process, so any match fails the gate.
+        run: python -m scripts.check_run_outputs --forbid-generated-identifiers
+      - name: Job summary
+        if: ${{ always() }}
+        env:
+          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
+        run: python -m scripts.write_job_summary
+      - name: Upload raw Allure results
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: raw-allure-results-${{ github.job }}
+          path: allure-results/
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload JUnit and run metadata
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: junit-metadata-${{ github.job }}
+          path: |
+            test-results/junit.xml
+            test-results/run-metadata.json
+          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
+          if-no-files-found: ignore
+      - name: Upload detailed report
+        # The policy keeps no failure artifacts for this suite (R-ART-02): HTML report only.
+        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: detailed-report-${{ github.job }}
+          path: test-results/report.html
+          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          if-no-files-found: ignore
+
   publish-dashboard:
     # Allure Report 3 dashboard on gh-pages (6.1-6.3, R-REP-02, R-REP-03). Runs after the test
     # jobs even when they fail; never for the diagnostic suite (its results are not published)
     # and never for fork pull requests. Only sanitized, allowlisted content is published.
-    needs: [pr_smoke, nightly-api, nightly-ui, quarantine, pre_submission-critical]
+    # Both crons publish: the nightly suites and the separate scheduled_registration record.
+    needs: [pr_smoke, nightly-api, nightly-ui, quarantine, pre_submission-critical, scheduled_registration]
     if: >-
       ${{ !cancelled()
       && ((github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository)
-      || github.event_name == 'schedule'
+      || (github.event_name == 'schedule'
+      && (github.event.schedule == '0 1 * * *' || github.event.schedule == '0 6 * * 1'))
       || (github.event_name == 'workflow_dispatch' && inputs.suite != 'diagnostic')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -634,7 +720,7 @@ jobs:
             suite="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["suite"])' \
               "work/raw/${job}/run-metadata.json")"
             case "$suite" in
-              pr_smoke|nightly|quarantine|pre_submission) ;;
+              pr_smoke|nightly|quarantine|pre_submission|scheduled_registration) ;;
               *) echo "::error title=Dashboard::${job}: suite is not published"; exit 1 ;;
             esac
             python -m scripts.sanitize_allure_results \

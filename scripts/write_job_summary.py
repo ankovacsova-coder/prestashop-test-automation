@@ -2,7 +2,8 @@
 
 Complements the run-metadata table that the pytest plugin already writes. Only test names from
 JUnit XML are listed (never messages or output), redacted and escaped for Markdown. The summary of
-a public repository is public (R-ART-09).
+a public repository is public (R-ART-09). For `scheduled_registration` the summary contains only
+the run_id and a safe statement about the account state (R-STATE-05).
 
 Usage: python -m scripts.write_job_summary [--results-dir test-results] [--suite KEY]
 """
@@ -16,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
-from config.settings import RUN_METADATA_FILE, TEST_RESULTS_DIR
+from config.settings import REGISTRATION_SUITE, RUN_METADATA_FILE, TEST_RESULTS_DIR
 from support.redaction import redact_text
 from support.run_metadata import ci_run_url
 
@@ -49,11 +50,27 @@ def _load_metadata(results_dir: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def _registration_summary(metadata: Mapping[str, Any], failed: bool, run_id: str) -> str:
+    """R-STATE-05: only the run_id and a safe statement; no test names, messages, or links."""
+    statement = (
+        "Uncertain account state: an account may have been created. "
+        "The test owner verifies the state manually."
+        if failed or metadata.get("outcome") != "passed"
+        else "Registration and sign-in to the new account passed."
+    )
+    shown_id = run_id if run_id.isdigit() else "unknown"
+    return "\n".join(
+        ["### Scheduled registration (R-STATE-05)", "", f"run_id: `{shown_id}`", "", statement, ""]
+    )
+
+
 def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = None) -> str:
     metadata = _load_metadata(results_dir)
     names = failed_test_names(results_dir / "junit.xml")
     run_url = ci_run_url(environ)
     run_id = environ.get("GITHUB_RUN_ID", "")
+    if suite == REGISTRATION_SUITE:
+        return _registration_summary(metadata, bool(names), run_id)
     lines: list[str] = []
     withheld = environ.get("LEAK_GATE_OUTCOME", "success") != "success"
     artifacts_line = (

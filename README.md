@@ -19,10 +19,10 @@ target tree (4.1) and are added only on first use.
 | `tests/ui`, `tests/api`, `tests/unit` | Scenarios with business assertions and markers; unit tests of helper scripts and data schemas |
 | `pages/`, `pages/components/` | Page objects: locators and actions only (no `expect`, test data or fixed waits) |
 | `flows/` | `CheckoutFlow` (journey to order review, never confirms an order) |
-| `fixtures/` | Browser context, locale, `product_in_stock`, `clean_cart`, `guest_checkout`, artifact fixtures (registered in `conftest.py`) |
+| `fixtures/` | Browser context, locale, `product_in_stock`, `clean_cart`, `guest_checkout`, `registration_enabled`, `registration_customer`, `dedicated_customer`, artifact fixtures (registered in `conftest.py`) |
 | `clients/` | `PrestaShopWebserviceClient`, the only layer talking to `/api/` (R-API) |
 | `data/`, `data/schemas/` | Recorded baseline (R-PRE-03) and its JSON Schemas |
-| `factories/` | Fictitious guest addresses (`example.com`) |
+| `factories/` | Fictitious guest addresses and registration customers (`example.com`) |
 | `config/` | `environments.py`, `settings.py`, `reporting_policy.py` (R-REP-01) |
 | `scripts/` | Infra retry wrapper, leak gate, sanitization, dashboard build and checks |
 | `support/`, `i18n/` | Technical helpers (money, run metadata, redaction); expected localisation texts |
@@ -91,8 +91,10 @@ pytest -m "regression and not smoke" tests/ui
 
 ### Suites and markers
 
-Every test has exactly one area marker, one priority marker and one suite marker (4.4); all are
-registered in `pytest.ini` and enforced with `--strict-markers`.
+Every test has exactly one area marker and one priority marker (4.4); tests outside the R-STATE
+exceptions also have exactly one suite marker (`test_registration` has only `registration` and
+`p2`, R-STATE-02). All markers are registered in `pytest.ini` and enforced with
+`--strict-markers`.
 
 | Kind | Markers |
 | --- | --- |
@@ -107,6 +109,22 @@ registered in `pytest.ini` and enforced with `--strict-markers`.
 | `quarantine` | `-m quarantine` |
 | `diagnostic` | `-m "(<input>) and not registration and not order_confirmation"`; the input is validated first |
 | `pre_submission` | `critical` job: `-m "p1 and not quarantine and not registration and not order_confirmation"` |
+| `scheduled_registration` | `-m registration`, one worker, weekly cron only (R-STATE-02) |
+
+**Registration guard (R-STATE-02, R-STATE-04).** `tests/ui/test_registration.py` is deselected
+at collection and the `registration_enabled` fixture fails unless all conditions hold:
+GitHub Actions, trigger `schedule` with cron `'0 6 * * 1'`, job and `TEST_SUITE`
+`scheduled_registration`, marker expression exactly `registration`, no pytest-xdist, and
+`REGISTRATION_LOCK=prestashop-registration` (mirrors the job's concurrency group, which GitHub
+does not expose at runtime). Locally the test is therefore always deselected. The test
+registers `ps-reg-<UTC date>-<run_id>@example.com` with a random password and birth date
+`MM/DD/YYYY`, ticks only the mandatory consents (never newsletter or partner offers), and
+verifies success through the UI and a sign-in – never through the webservice.
+
+**Sign-in (deviation from the 4.1 tree).** The nightly sign-in with the dedicated account
+(`STANDARD_CUSTOMER_*`) is a separate file, `tests/ui/test_login.py` (`login`, `p2`,
+`regression`), not part of the 4.1 tree; it runs in `nightly-ui` and is reported only as
+`dedicated-customer`. Both tests use `sensitive_artifacts_disabled` (no recording).
 
 ### Coverage of the chapter 3 risks
 
@@ -116,7 +134,7 @@ registered in `pytest.ini` and enforced with `--strict-markers`.
 | Price, language and currency | UI price format per locale and currency, critical texts; API currencies | – |
 | Checkout, payment and consents | Guest checkout to order review, shipping/payment baseline, negative scenarios | Order confirmation (R-STATE-03) |
 | Catalogue, search and images | UI search and image loading; API categories and products | – |
-| Registration, sign-in, address validation | Guest address validation (postcode, state, required fields, consents) | Registration (R-STATE-02), sign-in with the dedicated account |
+| Registration, sign-in, address validation | Guest address validation (postcode, state, required fields, consents); weekly registration with UI and sign-in verification (R-STATE-02); nightly sign-in with the dedicated account | – |
 
 Only the client in `clients/prestashop_webservice_client.py` talks to `/api/`; it sends GET
 requests only and never logs the key or response bodies (R-API, R-ART-05). Reference data lives
@@ -145,17 +163,27 @@ steps that run tests (step-level `env`); retention values come from `config/repo
 | --- | --- | --- |
 | `test-code-checks` | pull request, push to `main` | ruff, ruff format, mypy, pip-audit, collect-only, unit tests |
 | `pr_smoke` | pull request from this repository, manual | `-m "smoke and not quarantine"` (required check) |
-| `nightly-api` | cron 01:00 UTC, manual | API smoke + regression, max 4 workers |
-| `nightly-ui` | cron 01:00 UTC, manual | UI smoke + regression, serial, no state-changing tests |
+| `nightly-api` | cron `0 1 * * *` (01:00 UTC), manual | API smoke + regression, max 4 workers |
+| `nightly-ui` | cron `0 1 * * *` (01:00 UTC), manual | UI smoke + regression (incl. dedicated-account sign-in), serial, no state-changing tests |
 | `quarantine` | after both nightly jobs, manual | `-m quarantine`, visible separate job |
 | `diagnostic` | manual (`suite` = `diagnostic`) | validated marker expression and browser; `registration` and `order_confirmation` always excluded |
 | `pre_submission-critical` | manual (`suite` = `pre_submission`) | all `p1`, serial |
-| `publish-dashboard` | after the test jobs (not for `diagnostic`, not for fork PRs) | sanitize, generate, check, publish to `gh-pages` |
+| `scheduled_registration` | cron `0 6 * * 1` (Monday 06:00 UTC) only; never manual, PR or push | `-m registration`, 1 worker, 15 min, concurrency `prestashop-registration`, no retry, no secrets, safe text summary only (R-STATE-05) |
+| `publish-dashboard` | after the test jobs (not for `diagnostic`, not for fork PRs; also after `scheduled_registration`) | sanitize, generate, check, publish to `gh-pages` |
+
+Each cron starts only its own jobs: `0 1 * * *` the nightly jobs, `quarantine` and the
+publication; `0 6 * * 1` only `scheduled_registration` and its dashboard record (own
+reporting-policy key, `reports/scheduled_registration/`). `scheduled_registration` calls pytest
+directly (no infrastructure retry, R-STATE-04), writes only the run_id and a statement to the
+job summary (an uncertain account state on any failure, R-STATE-05), and uploads no failure
+artifacts.
 
 Test jobs run pytest through `scripts/run_pytest_with_infra_retry.py` (one retry only for a
 preflight-confirmed infrastructure failure, R-RETRY-02). Before any upload,
 `scripts/check_run_outputs.py` scans results for secrets, personal data and forbidden files;
-if it fails, nothing is uploaded. Local use:
+if it fails, nothing is uploaded. In `scheduled_registration` and `nightly-ui` it runs with
+`--forbid-generated-identifiers`, which also fails on any `ps-reg-` or `ps-guest-` text.
+Local use:
 
 ```powershell
 python -m scripts.export_reporting_policy --suite nightly
@@ -236,7 +264,8 @@ run link. No attachments, error messages, stack traces, request/response data, s
 URLs with query strings, credentials or personal data are published. Failure details stay in
 the restricted, short-lived workflow artifacts that only repository collaborators can download.
 `check_published_report.py` fails the job (and nothing is pushed) on any CI secret value,
-personal data pattern, forbidden file, unexpected binary, or analytics snippet.
+personal data pattern, generated identifier (`ps-reg-`, `ps-guest-`, in any file including
+vendor assets), forbidden file, unexpected binary, or analytics snippet.
 
 Allure 3 adds a Google Analytics tag to every generated `index.html`; it is removed by
 `scripts/strip_report_analytics.py` right after generation, and the check fails if any
@@ -268,15 +297,16 @@ serves it (add `--host 127.0.0.1` to keep the server local to your machine).
 
 ## Deferred
 
-Parts of the strategy that are not implemented yet (4.6 increments 7 and the R-STATE-03 part of
-increment 4, R-EVID, R-REP-04/05, 6.5). Until they exist, the related chapter 3 risks are
-reported as not covered by automation (see the coverage table above).
+Parts of the strategy that are not implemented yet (the R-STATE-03 part of 4.6 increment 4,
+R-EVID, R-REP-04/05, 6.5). Until they exist, the related chapter 3 risks are reported as not
+covered by automation (see the coverage table above).
 
-- **Registration (R-STATE-02):** `test_registration.py`, `RegistrationPage`,
-  `customer_factory.py`, the `registration_enabled` fixture and the weekly
-  `scheduled_registration` job (`cron: '0 6 * * 1'`, concurrency `prestashop-registration`).
-- **Sign-in with the dedicated account:** `LoginPage` and the `logged_in_customer` fixture
-  (R-PAR-03).
+- **`logged_in_customer` fixture (R-PAR-03):** the sign-in test signs in through `LoginPage`
+  directly; the shared fixture is added when a second test needs a signed-in customer.
+- **Registration failure notification (6.2):** the `scheduled_registration` policy key keeps
+  its `on_failure` notification setting, but nothing sends it until the `notify` job exists;
+  the test owner checks the weekly job summary. A manual re-run of the job reuses the run_id,
+  so the email collides and the run fails visibly.
 - **Order confirmation (R-STATE-03):** `test_order_confirmation.py`, the
   `order_confirmation_enabled` fixture and the `order_confirmation` job of `pre_submission`
   (`confirm_order=true`).

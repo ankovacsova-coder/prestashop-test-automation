@@ -1,4 +1,4 @@
-"""Site header: product search and currency selector (4.2)."""
+"""Site header: product search, currency selector, and sign-in state (4.2)."""
 
 import re
 
@@ -8,6 +8,22 @@ from playwright.sync_api import Locator, Page
 class HeaderComponent:
     def __init__(self, page: Page) -> None:
         self._page = page
+
+    @property
+    def sign_in_link(self) -> Locator:
+        return self._page.locator('.user-info a[href*="/login"]')
+
+    @property
+    def sign_out_link(self) -> Locator:
+        return self._page.locator(".user-info a.logout")
+
+    @property
+    def account_link(self) -> Locator:
+        return self._page.locator(".user-info a.account")
+
+    def sign_out(self) -> None:
+        with self._page.expect_navigation():
+            self.sign_out_link.click()
 
     @property
     def search_input(self) -> Locator:

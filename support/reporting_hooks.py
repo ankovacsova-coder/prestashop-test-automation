@@ -17,6 +17,7 @@ import pytest
 
 from config.settings import (
     ALLURE_RESULTS_DIR,
+    REGISTRATION_SUITE,
     RUN_METADATA_FILE,
     TEST_RESULTS_DIR,
 )
@@ -179,7 +180,9 @@ def _write_metadata(config: pytest.Config, exit_status: int, output: Path, allur
     if allure.is_dir():
         write_run_metadata(allure / RUN_METADATA_FILE, metadata)
     summary_path = environ.get("GITHUB_STEP_SUMMARY")
-    if summary_path:
+    # R-STATE-05: the registration summary holds only the run_id and a safe statement, written by
+    # scripts/write_job_summary.py; the metadata itself is still kept in run-metadata.json.
+    if summary_path and metadata["suite"] != REGISTRATION_SUITE:
         with Path(summary_path).open("a", encoding="utf-8") as summary:
             summary.write(render_summary(metadata))
 
