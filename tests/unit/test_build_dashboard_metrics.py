@@ -159,6 +159,57 @@ def test_stability_counts_status_retries_and_changes_per_stable_id() -> None:
     assert first["last_status"] == "passed"
 
 
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        (
+            {"fullName": "tests.ui.test_cart#test_add", "name": "test_add"},
+            "tests.ui.test_cart#test_add",
+        ),
+        ({"fullName": "", "name": "test_add"}, "test_add"),
+        ({"name": "test_add"}, "test_add"),
+        ({"fullName": None, "name": 5}, ""),
+    ],
+)
+def test_stability_shows_the_readable_name_next_to_the_stable_id(
+    fields: dict[str, Any], expected: str
+) -> None:
+    entry = _history_entry(1, {"a": "passed"})
+    result = next(iter(entry["testResults"].values()))
+    del result["name"]
+    result.update(fields)
+
+    row = stability_metrics([entry])["tests"][0]
+
+    assert (row["test_id"], row["name"]) == ("a", expected)
+
+
+def test_stability_keeps_the_latest_non_empty_name() -> None:
+    old = _history_entry(1, {"a": "passed"})
+    new = _history_entry(2, {"a": "passed"})
+    next(iter(old["testResults"].values()))["fullName"] = "tests.api.test_old#test_a"
+    next(iter(new["testResults"].values()))["fullName"] = "tests.api.test_new#test_a"
+    blank = _history_entry(3, {"a": "passed"})
+    next(iter(blank["testResults"].values()))["name"] = ""
+
+    assert stability_metrics([blank, new, old])["tests"][0]["name"] == "tests.api.test_new#test_a"
+
+
+def test_metrics_page_lists_id_and_escaped_full_name_in_one_row(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    history = site / "dashboard-history" / "nightly"
+    history.mkdir(parents=True)
+    entry = _history_entry(1, {"a": "passed"})
+    next(iter(entry["testResults"].values()))["fullName"] = "tests.ui.test_cart#test_<b>&"
+    (history / "history.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+
+    build(site, tmp_path / "none", None, NOW)
+
+    page = (site / "metrics.html").read_text(encoding="utf-8")
+    assert "<th>Stable test ID</th><th>Test name</th>" in page
+    assert "<tr><td>a</td><td>tests.ui.test_cart#test_&lt;b&gt;&amp;</td>" in page
+
+
 def test_build_writes_outputs_with_placeholders_for_triage(tmp_path: Path) -> None:
     site = tmp_path / "site"
     history = site / "dashboard-history" / "pr_smoke"

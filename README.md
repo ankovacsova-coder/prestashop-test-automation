@@ -168,7 +168,8 @@ content is pushed: `index.html`, `metrics.html`, `dashboard-metrics.json`, `repo
 
 **Metrics (6.3).** *PR smoke feedback time* comes from `run-metadata.json` (start of the
 `pr_smoke` job to the end of pytest; runner queue time is not included) against the 10-minute
-target and the 15-minute job timeout. *Test stability* lists, per stable test ID, the statuses,
+target and the 15-minute job timeout. *Test stability* lists, per stable test ID (the Allure
+history key) and its readable test name (`fullName`, else `name`, HTML-escaped), the statuses,
 retries and status changes from the Allure history. Metrics that need triage records show
 *no triage data yet* until `record-triage` exists; no values are invented.
 
@@ -190,6 +191,13 @@ Allure does not collect branch names, run URLs or git history into the public re
 Publication is serialized (`concurrency: gh-pages`, never cancelled) and pushes with
 `--force-with-lease`; if `gh-pages` changed in between, the push is rejected and the job fails
 visibly without a retry – rerun the job.
+
+**Known deviation – npm audit.** `npm audit` reports moderate advisories for `glob` and
+`minimatch`, pulled in transitively by `allure` 3.33.0 (`@allurereport/core`, `@allurereport/ci`).
+They are accepted without a downgrade or an `overrides` entry: the packages are used only at
+build time by `allure generate` on sanitized input, and they are not shipped in the published
+static site (`check_published_report.py` allows only the vendored report assets). Re-check
+when `allure` is updated.
 
 Local preview (Node.js from `.nvmrc`; uses sanitized results only):
 

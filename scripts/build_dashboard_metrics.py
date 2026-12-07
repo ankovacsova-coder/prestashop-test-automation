@@ -211,6 +211,15 @@ def feedback_time(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _readable_name(result: Mapping[str, Any]) -> str:
+    """`fullName`, else `name`, of an Allure history entry; empty when neither is a string."""
+    for field in ("fullName", "name"):
+        value = result.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
 def stability_metrics(history: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Status and retries per stable test ID from Allure history (oldest run first)."""
     runs = sorted(history, key=lambda entry: int(entry.get("timestamp", 0)))
@@ -225,11 +234,12 @@ def stability_metrics(history: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
             test_id = str(key).split(".", 1)[0]
             status = str(result.get("status", "unknown"))
             retries = result.get("retries") or []
+            readable = _readable_name(result)
             entry = tests.setdefault(
                 test_id,
                 {
                     "test_id": test_id,
-                    "name": str(result.get("name", "")),
+                    "name": readable,
                     "executions": 0,
                     "statuses": {},
                     "executions_with_retries": 0,
@@ -238,7 +248,7 @@ def stability_metrics(history: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
                     "last_status": None,
                 },
             )
-            entry["name"] = str(result.get("name", entry["name"]))
+            entry["name"] = readable or entry["name"]
             entry["executions"] += 1
             entry["statuses"][status] = entry["statuses"].get(status, 0) + 1
             if retries:
@@ -376,7 +386,7 @@ def render_metrics_html(metrics: Mapping[str, Any]) -> str:
     parts.append(
         f'<p>Confirmed false-failure rate (target below 2% per month): <span class="na">'
         f"{_e(metrics['confirmed_false_failure_rate'])}</span>. Status and retries per stable test "
-        "ID come from the Allure history of each suite.</p>"
+        "ID (with the readable test name) come from the Allure history of each suite.</p>"
     )
     stability = metrics["test_stability"]
     if not stability:
@@ -391,7 +401,7 @@ def render_metrics_html(metrics: Mapping[str, Any]) -> str:
             _table(
                 [
                     "Stable test ID",
-                    "Test",
+                    "Test name",
                     "Executions",
                     "Statuses",
                     "With retries",
