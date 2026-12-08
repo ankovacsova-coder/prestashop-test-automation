@@ -15,7 +15,8 @@ rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 > **Python 3.14 is the only supported version** (`>=3.14,<3.15`). Install it first if
 > `py -3.14 --version` (Windows) or `python3.14 --version` (Linux/macOS) fails.
 
-1. Without credentials – static checks, unit tests and test collection (no network, no `.env`):
+1. Without credentials – static checks, unit tests and test collection (no `.env` needed;
+   installation needs network access):
 
    ```powershell
    py -3.14 -m venv .venv                # Linux/macOS: python3.14 -m venv .venv
@@ -26,9 +27,11 @@ rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
    pytest --collect-only -q
    ```
 
-2. With credentials in `.env` (see [Configure](#configure)) – API and UI tests:
+2. With credentials in `.env` (see [Configure](#configure)) – API and UI tests. `TEST_ENV=training`
+   is not a secret; set it in `.env` or as an environment variable:
 
    ```powershell
+   $env:TEST_ENV = "training"              # Linux/macOS: export TEST_ENV=training
    python -m playwright install chromium   # Linux: python -m playwright install --with-deps chromium
    pytest tests/api -n auto --maxprocesses 4
    pytest -m smoke tests/ui
@@ -37,6 +40,9 @@ rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 UI tests run against the shared public training store and can be slow from a local machine
 (see [Local UI runs](#local-ui-runs)). CI is the reference run; the registration and
 order-confirmation tests never run locally (they are deselected outside their CI jobs).
+
+Credentials are not part of the repository; without them use step 1 and see the CI runs and
+the [dashboard](#allure-dashboard).
 
 ## Project structure
 
@@ -373,12 +379,14 @@ history key) and its readable test name (`fullName`, else `name`, HTML-escaped),
 retries and status changes from the Allure history. Metrics that need triage records show
 *no triage data yet* until `record-triage` exists; no values are invented.
 
-**Current data state (not yet met).** At the time of writing the dashboard holds one `nightly`
-run and no `pr_smoke` run, so *PR smoke feedback time* has no data yet and only *Test stability*
-is populated. Both the feedback-time metric and the required history of at least five runs fill
-automatically – no manual upload – from `pr_smoke` runs (pull requests from branches of this
-repository or a manual `workflow_dispatch` with `suite` = `pr_smoke`) and from the nightly cron
-runs (01:00 UTC).
+**Dashboard content.** The start page lists one Allure report per suite (`nightly`, `pr_smoke`;
+`scheduled_registration` and `pre_submission` appear after their first published run) and links
+to `metrics.html` with *PR smoke feedback time* and *Test stability*. Every publication adds the
+run to the suite history in `dashboard-history/<suite>/`, pruned to the retention in
+`config/reporting_policy.py`, so the reports show trends, status changes and retries across runs.
+Data arrives automatically – no manual upload – from `pr_smoke` runs (pull requests from
+branches of this repository or a manual `workflow_dispatch` with `suite` = `pr_smoke`) and from
+the scheduled runs (nightly at 01:00 UTC, registration on Mondays at 06:00 UTC).
 
 **Who has access and why public publishing is acceptable.** The repository and its Pages site
 are public, so anyone with the URL can read the dashboard; an unguessable URL is not access
@@ -388,8 +396,9 @@ run link. No attachments, error messages, stack traces, request/response data, s
 URLs with query strings, credentials or personal data are published. Failure details stay in
 the restricted, short-lived workflow artifacts that only repository collaborators can download.
 `check_published_report.py` fails the job (and nothing is pushed) on any CI secret value,
-personal data pattern, generated identifier (`ps-reg-`, `ps-guest-`, in any file including
-vendor assets), forbidden file, unexpected binary, or analytics snippet.
+personal data pattern, generated identifier (`ps-reg-`, `ps-guest-`) or order-confirmation URL
+fragment (`id_order=`, `order-confirmation?`) in any file, including vendor assets; on a
+forbidden file; on an unexpected binary; or on an analytics snippet.
 
 Allure 3 adds a Google Analytics tag to every generated `index.html`; it is removed by
 `scripts/strip_report_analytics.py` right after generation, and the check fails if any
@@ -421,9 +430,9 @@ serves it (add `--host 127.0.0.1` to keep the server local to your machine).
 
 ## Deferred
 
-Parts of the strategy that are not implemented yet (R-EVID, R-REP-04/05, 6.5). Until they exist,
-the related chapter 3 risks are reported as not covered by automation (see the coverage table
-above).
+Parts of the strategy that are not implemented yet (R-EVID, R-REP-04/05, 6.5). They concern
+reporting, notifications and evidence records, and helpers without a current use, not test
+coverage, so the chapter 3 risk coverage table above is unaffected.
 
 - **Registration failure notification (6.2):** the `scheduled_registration` policy key keeps
   its `on_failure` notification setting, but nothing sends it until the `notify` job exists;
@@ -440,5 +449,3 @@ above).
   `data/maintenance-records.jsonl` and `.github/pull_request_template.md`.
 - **`CartFlow` and `support/cleanup.py`:** added only when they have a concrete use (4.1;
   `CartFlow` on the second real use, 4.4).
-- **Dashboard data (6.1):** the ≥ 5-run history and the PR smoke feedback-time metric are
-  operational and fill from future runs (see *Current data state*).
