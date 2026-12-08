@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from config.settings import GENERATED_IDENTIFIER_PREFIXES, PROJECT_ROOT
+from config.settings import (
+    CONFIRMATION_URL_FRAGMENTS,
+    GENERATED_IDENTIFIER_PREFIXES,
+    PROJECT_ROOT,
+)
 from scripts.check_published_report import (
     CheckError,
     check_site,
@@ -151,6 +155,44 @@ def test_generated_identifiers_fail_anywhere_in_the_site(
         target.write_text(json.dumps({"name": f"{prefix}2026-12-07-1"}))
 
         assert "generated_identifier" in check_site(site, vendor, ENV)[relative]
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "reports/pre_submission/data/result.json",
+        "dashboard-history/pre_submission/pipeline-runs.jsonl",
+        "metrics.html",
+    ],
+)
+def test_confirmation_url_fragments_fail_anywhere_in_the_site(
+    tmp_path: Path, vendor: frozenset[str], relative: str
+) -> None:
+    # Fragments are looped, not parametrized, so they never appear in this run's own results.
+    for index, fragment in enumerate(CONFIRMATION_URL_FRAGMENTS):
+        site = _site(tmp_path / str(index))
+        target = site / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"url": f"https://shop/en/{fragment}1"}))
+
+        assert "confirmation_url" in check_site(site, vendor, ENV)[relative]
+
+
+def test_confirmation_url_fragment_in_a_vendor_asset_fails(tmp_path: Path) -> None:
+    js = f"var a='{CONFIRMATION_URL_FRAGMENTS[0]}';".encode()
+    node_modules = _node_modules(tmp_path)
+    with tarfile.open(
+        node_modules / "@allurereport" / "plugin-awesome" / "dist" / "static" / "report.tar", "a"
+    ) as archive:
+        info = tarfile.TarInfo("app-2.js")
+        info.size = len(js)
+        archive.addfile(info, io.BytesIO(js))
+    site = _site(tmp_path)
+    (site / "reports" / "nightly" / "app-2.js").write_bytes(js)
+
+    problems = check_site(site, vendor_hashes(node_modules, VERSION), ENV)
+
+    assert problems == {"reports/nightly/app-2.js": ["confirmation_url"]}
 
 
 def test_generated_identifier_in_a_vendor_asset_fails(tmp_path: Path) -> None:

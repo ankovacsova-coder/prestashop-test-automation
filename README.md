@@ -247,7 +247,9 @@ preflight-confirmed infrastructure failure, R-RETRY-02). Before any upload,
 `scripts/check_run_outputs.py` scans results for secrets, personal data and forbidden files;
 if it fails, nothing is uploaded. In `scheduled_registration`, `order_confirmation` and
 `nightly-ui` it runs with `--forbid-generated-identifiers`, which also fails on any `ps-reg-` or
-`ps-guest-` text.
+`ps-guest-` text and on order-confirmation URL fragments (`id_order=`,
+`order-confirmation?`). `scripts/check_published_report.py` refuses the same values in every
+file before publication.
 Local use:
 
 ```powershell

@@ -115,6 +115,9 @@ GUEST_EMAIL_PREFIX: Final = "ps-guest"
 # Generated identifiers that are redacted in-process and must never appear in any run output or
 # published file (R-ART-06, R-ART-09).
 GENERATED_IDENTIFIER_PREFIXES: Final = (f"{REGISTRATION_EMAIL_PREFIX}-", f"{GUEST_EMAIL_PREFIX}-")
+# Fragments of the order-confirmation URL, whose query string carries the order id and key; they
+# must never appear in any run output or published file (R-STATE-05, R-ART-06, R-ART-09).
+CONFIRMATION_URL_FRAGMENTS: Final = ("id_order=", "order-confirmation?")
 
 
 class ConfigurationError(Exception):

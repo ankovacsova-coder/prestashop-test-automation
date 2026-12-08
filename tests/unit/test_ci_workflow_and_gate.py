@@ -186,6 +186,32 @@ def test_generated_identifiers_fail_only_when_forbidden(
         assert gate.main([str(out)]) == 0
 
 
+def test_confirmation_url_fragments_fail_only_when_forbidden(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Fragments are looped, not parametrized, so they never appear in this run's own results.
+    for index, fragment in enumerate(settings.CONFIRMATION_URL_FRAGMENTS):
+        out = tmp_path / str(index)
+        _write(out / "junit.xml", f'<failure message="redirected to {fragment}QZX"/>')
+        assert gate.scan_directories([out], {}) == {}
+        assert gate.scan_directories(
+            [out], {}, confirmation_fragments=settings.CONFIRMATION_URL_FRAGMENTS
+        ) == {(out / "junit.xml").as_posix(): ["confirmation_url"]}
+        assert gate.main(["--forbid-generated-identifiers", str(out)]) == 1
+        err = capsys.readouterr().err
+        assert "confirmation_url" in err
+        assert "QZX" not in err
+        assert gate.main([str(out)]) == 0
+
+
+def test_strict_gate_passes_a_clean_folder(tmp_path: Path) -> None:
+    out = tmp_path / "clean"
+    _write(out / "a-result.json", '{"name": "test_order_confirmation", "status": "passed"}')
+    _write(out / "junit.xml", '<testsuite tests="1" failures="0"/>')
+
+    assert gate.main(["--forbid-generated-identifiers", str(out)]) == 0
+
+
 # --- workflow structure ------------------------------------------------------------------------
 
 RAW = WORKFLOW.read_text(encoding="utf-8")

@@ -6,6 +6,8 @@ Checks the site directory that the publish job is about to commit:
 - no CI secret value (and Basic-auth encodings) in any file;
 - no generated email prefix (`ps-reg-`, `ps-guest-`) in any file, so no generated registration or
   guest email can reach GitHub Pages (R-ART-06);
+- no order-confirmation URL fragment (`id_order=`, `order-confirmation?`) in any file, so no order
+  id or key can reach GitHub Pages (R-STATE-05);
 - no third-party analytics reference (`googletagmanager`, `gtag(`) in any file;
 - no 6.1 keyword (`Authorization`, `Bearer`, `password`, `cookie`, `set-cookie`, `token`,
   `storage_state`) and no `find_leaks` finding in text files.
@@ -13,9 +15,9 @@ Checks the site directory that the publish job is about to commit:
 Exemption from the keyword scan only: a file whose SHA-256 equals a file shipped by the pinned
 `allure` npm package in `node_modules` (static report assets, including members of the bundled
 `report.tar` archives), computed at check time. Data files (`.json`, `.jsonl`, `.html`) are never
-exempt. The secret-value and generated-identifier scans apply to every file. Output names only
-the path and the kind of finding, never the matched value; any finding exits non-zero and fails
-the publish job.
+exempt. The secret-value, generated-identifier and confirmation-URL scans apply to every file.
+Output names only the path and the kind of finding, never the matched value; any finding exits
+non-zero and fails the publish job.
 
 Usage: python -m scripts.check_published_report SITE_DIR [--node-modules node_modules]
 """
@@ -33,7 +35,11 @@ from pathlib import Path
 from typing import Final
 
 from config.reporting_policy import POLICIES
-from config.settings import FORBIDDEN_ARTIFACT_PATTERNS, GENERATED_IDENTIFIER_PREFIXES
+from config.settings import (
+    CONFIRMATION_URL_FRAGMENTS,
+    FORBIDDEN_ARTIFACT_PATTERNS,
+    GENERATED_IDENTIFIER_PREFIXES,
+)
 from support.redaction import find_leaks, known_secret_values
 
 ALLOWED_TOP_LEVEL: Final = frozenset(
@@ -143,6 +149,8 @@ def scan_file(path: Path, secrets: Sequence[str], vendor: frozenset[str]) -> lis
         findings.append("secret_value")
     if any(prefix.encode() in data for prefix in GENERATED_IDENTIFIER_PREFIXES):
         findings.append("generated_identifier")
+    if any(fragment.encode() in data for fragment in CONFIRMATION_URL_FRAGMENTS):
+        findings.append("confirmation_url")
     if ANALYTICS.search(data):
         findings.append("analytics_tag")
     exempt = path.suffix.lower() not in DATA_SUFFIXES and _sha256(data) in vendor
