@@ -5,9 +5,38 @@ UI (Playwright for Python) and read-only Webservice API tests for the
 The binding specification is [`docs/test-automation-strategy-prestashop.md`](docs/test-automation-strategy-prestashop.md);
 rules for contributors and AI agents are in [`AGENTS.md`](AGENTS.md).
 
-> Status: stage 9 – Webservice client, API and UI tests, reporting and artifact policy, the
-> CI workflow `.github/workflows/tests.yml`, and the Allure Report 3 dashboard on GitHub Pages.
+> Status: stages 1–9 – Webservice client, API and UI tests, guarded registration (8a) and order
+> confirmation (8b), reporting and artifact policy, the CI workflow `.github/workflows/tests.yml`,
+> and the Allure Report 3 dashboard on GitHub Pages.
 > Not yet implemented parts of the strategy are listed under [Deferred](#deferred).
+
+## Quick start
+
+> **Python 3.14 is the only supported version** (`>=3.14,<3.15`). Install it first if
+> `py -3.14 --version` (Windows) or `python3.14 --version` (Linux/macOS) fails.
+
+1. Without credentials – static checks, unit tests and test collection (no network, no `.env`):
+
+   ```powershell
+   py -3.14 -m venv .venv                # Linux/macOS: python3.14 -m venv .venv
+   .\.venv\Scripts\Activate.ps1          # Linux/macOS: source .venv/bin/activate
+   python -m pip install -e ".[dev]"
+   ruff check . ; ruff format --check . ; mypy
+   pytest tests/unit
+   pytest --collect-only -q
+   ```
+
+2. With credentials in `.env` (see [Configure](#configure)) – API and UI tests:
+
+   ```powershell
+   python -m playwright install chromium   # Linux: python -m playwright install --with-deps chromium
+   pytest tests/api -n auto --maxprocesses 4
+   pytest -m smoke tests/ui
+   ```
+
+UI tests run against the shared public training store and can be slow from a local machine
+(see [Local UI runs](#local-ui-runs)). CI is the reference run; the registration and
+order-confirmation tests never run locally (they are deselected outside their CI jobs).
 
 ## Project structure
 
@@ -29,7 +58,8 @@ target tree (4.1) and are added only on first use.
 
 ## Prerequisites
 
-- Python 3.14 (`requires-python = ">=3.14,<3.15"` in `pyproject.toml`; CI resolves the same version).
+- Python 3.14 – the only supported version (`requires-python = ">=3.14,<3.15"` in
+  `pyproject.toml`; CI resolves the same version). Older or newer interpreters fail at install.
 - Node.js (version in `.nvmrc`) – only for the local Allure dashboard preview (section 6.1).
   Running tests does not need Node.js.
 - Manual test-data prerequisite (R-PRE): a Czech address saved on the dedicated account
@@ -39,11 +69,23 @@ target tree (4.1) and are added only on first use.
 
 ## Install
 
+Windows (PowerShell):
+
 ```powershell
 py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1          # Linux/macOS: source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 python -m playwright install chromium
+```
+
+Linux/macOS (on Linux, `--with-deps` also installs the system libraries Chromium needs; it may
+ask for `sudo`):
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m playwright install --with-deps chromium
 ```
 
 ## Configure
@@ -92,6 +134,21 @@ data, unique email per test); no order is ever confirmed and no account is creat
 ```powershell
 pytest -m "regression and not smoke" tests/ui
 ```
+
+### Local UI runs
+
+The single-test timeout is 120 s (4.7, R-PAR-05, `pytest.ini`) and is sized for CI runners.
+The training store is shared and can be much slower from a local machine: a local run of
+`tests/ui/test_login.py` and `tests/ui/test_checkout.py` took about 32 minutes and passed only
+with a raised timeout, while the guest checkout test timed out at 120 s. For local runs only,
+override it on the command line; never change `pytest.ini` or `config/settings.py`:
+
+```powershell
+pytest -m "regression and not smoke" tests/ui --timeout=900
+```
+
+A timeout in a local run is not a test failure on its own; compare with the latest CI run
+(nightly) before investigating.
 
 ### Suites and markers
 
@@ -187,7 +244,7 @@ are redacted, `run-metadata.json` is written, and
 `python -m scripts.sanitize_allure_results --input allure-results` builds the allowlisted
 `allure-dashboard-results/` (fail closed: any problem exits non-zero and writes nothing).
 
-## CI workflow (Stage 6)
+## CI workflow
 
 One workflow, `.github/workflows/tests.yml`, with default permissions `contents: read`, no
 `pull_request_target`, and job timeouts from section 4.7. Secrets are passed only to the
@@ -291,7 +348,7 @@ v7.2.0); update the SHA and the comment together.
 - [ ] **After the first run**: open the run, confirm the job summary lists the artifacts link
   and the three `…-<job>` artifacts have the expected retention.
 
-## Allure dashboard (Stage 7)
+## Allure dashboard
 
 Dashboard: <https://ankovacsova-coder.github.io/prestashop-test-automation/>
 
@@ -316,7 +373,7 @@ history key) and its readable test name (`fullName`, else `name`, HTML-escaped),
 retries and status changes from the Allure history. Metrics that need triage records show
 *no triage data yet* until `record-triage` exists; no values are invented.
 
-**Current data state (not yet met).** At the time of stage 9 the dashboard holds one `nightly`
+**Current data state (not yet met).** At the time of writing the dashboard holds one `nightly`
 run and no `pr_smoke` run, so *PR smoke feedback time* has no data yet and only *Test stability*
 is populated. Both the feedback-time metric and the required history of at least five runs fill
 automatically – no manual upload – from `pr_smoke` runs (pull requests from branches of this
