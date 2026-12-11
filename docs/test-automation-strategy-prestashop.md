@@ -1,7 +1,7 @@
 # Test Automation Strategy: PrestaShop TESENA
 
-**Version:** 2.2  
-**Date:** 2026-11-27  
+**Version:** 2.3  
+**Date:** 2026-12-11  
 **Application under test:** [PrestaShop TESENA](https://prestashop.tesena.com/)  
 **Purpose:** Test automation strategy for a training e-commerce instance. It defines risks, priorities, framework, CI/CD, and reporting, and also serves as the binding brief for implementing the test repository.
 
