@@ -1,0 +1,1306 @@
+{
+  "confirmed_false_failure_rate": "no triage data yet",
+  "failure_analysis_time": "no triage data yet",
+  "generated_at": "2026-12-12T15:22:59Z",
+  "maintenance": "no maintenance data yet",
+  "pr_smoke_feedback_time": {
+    "last_minutes": 0.8,
+    "max_minutes": 2.5,
+    "median_minutes": 0.8,
+    "over_red_limit": 0,
+    "over_target": 0,
+    "red_minutes": 15,
+    "runs": 3,
+    "source": "pipeline_started_at/pipeline_finished_at from run-metadata.json",
+    "target_minutes": 10,
+    "trend": [
+      {
+        "ci_run": "https://github.com/ankovacsova-coder/prestashop-test-automation/actions/runs/47820616572/attempts/1",
+        "finished_at": "2026-12-07T12:30:28Z",
+        "minutes": 0.8,
+        "status": "passed"
+      },
+      {
+        "ci_run": "https://github.com/ankovacsova-coder/prestashop-test-automation/actions/runs/48096858501/attempts/1",
+        "finished_at": "2026-12-08T15:45:09Z",
+        "minutes": 2.5,
+        "status": "passed"
+      },
+      {
+        "ci_run": "https://github.com/ankovacsova-coder/prestashop-test-automation/actions/runs/48329068656/attempts/1",
+        "finished_at": "2026-12-09T14:52:47Z",
+        "minutes": 0.8,
+        "status": "passed"
+      }
+    ]
+  },
+  "regressions_found": "no triage data yet",
+  "test_stability": {
+    "nightly": {
+      "executions": 359,
+      "executions_with_retries": 0,
+      "non_passed_executions": 0,
+      "runs": 6,
+      "tests": [
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_address_form_flags_missing_required_fields[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "74e4034cc991b5e4fb122a2fa942d676"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_address_with_postcode_in_wrong_format_for_country_is_rejected[chromium-11000]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "66c129e33fdabe7b1265093e653dea45"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_api_root_lists_the_resources_exposed_for_the_key",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "9595d103cd45ccaef7608937972f01e8"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "e401cb84800415e2b8cf471042e84af2"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "153d92482f9dc7e75d7b345ffe5f6a6d"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_category_is_active_with_expected_names[1]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "11700c7c496882c6b604c4b780837d9d"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_category_is_active_with_expected_names[2]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "2c6566225e70bd495fdfe1eb8ca38878"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_category_is_active_with_expected_names[3]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "57febeff18dd542664396d9f026fec70"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_country_is_active[CZ]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "919a12d8b8268397c18a1e3042217ec7"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_currency_is_active[CZK]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "83237a12c42615b67486a1006cd3ec20"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_currency_is_active[EUR]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "17546472efa8bf57b726f5e0be5ba3d8"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_baseline_currency_is_active[USD]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "6cbf8ba76330c8e0a846c3afd0bc7065"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_checkout_cannot_continue_to_payment_without_carrier_for_delivery_country[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "b7fd612d257b79544bce3950eb20f0d2"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_critical_texts_match_locale[chromium-cs]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "fbef688f36d52a4f22243a0e3a5c60ae"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_critical_texts_match_locale[chromium-en]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "473bf9c80c3f9a63e51e966d03b812d7"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_customer_can_add_selected_variant_in_quantity_two_to_cart[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "3ab20eb8723099154dc0cc863f1bdb18"
+        },
+        {
+          "executions": 5,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_dedicated_customer_signs_in_and_out[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 5
+          },
+          "test_id": "e3b511d3744d0fafee9a1ac04c8eb9a5"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[carriers]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "fa5295eb0a28218e8868e49864e7a3d0"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[categories]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "9565dd08a1cd172c15be1d323d7b4786"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[combinations]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "b1c7ac9328bf6108bd8b6b74c2198450"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[countries]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "2f09e9836e934baec1635a6f2f8f514b"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[currencies]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "1ba03f9468da80f495b4ae1ebf6e9b8b"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[manufacturers]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "e72da8620b986bc0c6f0a7cd20a5924d"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[product_option_values]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "78668e1bc0e7e6d39d285d0e69d19b28"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[product_options]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "44c4f820dff02e9f9ba92efa1d56ca7b"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[products]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "7e3a93f15a7e5ebbf34839685c98c786"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[search]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "80ce6d7acf42008c7c67383782bba6e7"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[stock_availables]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "9705a6753714bf93178926a643fc28ad"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_guest_customer_can_review_checkout_with_offline_payment[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "da282a5df6900a3af400495e333a331a"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_guest_form_is_not_submitted_without_mandatory_consents[chromium-customer_privacy+psgdpr]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "21bfe2fd38d877d57425c7517387c21a"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_guest_form_is_not_submitted_without_mandatory_consents[chromium-customer_privacy]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "8d32b48a0597cdf0fb829cac7ce816bb"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_guest_form_is_not_submitted_without_mandatory_consents[chromium-psgdpr]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "d7e02c229d833623910d7263e14d2189"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_invalid_key_is_rejected",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "e81be37e401f69279a036887bcb8e08c"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_key_permits_no_write_operation_on_any_resource",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "3e9a027a7f10fbedba9e4c2c8eff4005"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_no_payment_method_is_offered_for_delivery_country_without_payment[chromium-fr-czk-en]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "2b718eef943d0995c56dcb81b4048b21"
+        },
+        {
+          "executions": 5,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_no_payment_method_is_offered_for_delivery_country_without_payment[chromium-fr-czk-en]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 5
+          },
+          "test_id": "cfc0518b73f6f3c04466b887d90ee08e"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_no_payment_method_is_offered_for_delivery_country_without_payment[chromium-us-czk-en]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "657e85c89f7be732bcabba89d4c4975d"
+        },
+        {
+          "executions": 5,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_no_payment_method_is_offered_for_delivery_country_without_payment[chromium-us-czk-en]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 5
+          },
+          "test_id": "a19b0d1c1967a4beab60dd2ff9d4f054"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_offered_shipping_and_payment_methods_match_baseline[chromium-cz-eur-cs]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "c0ecae506670f1f9e3451abc7238cf9d"
+        },
+        {
+          "executions": 5,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_offered_shipping_and_payment_methods_match_baseline[chromium-cz-eur-cs]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 5
+          },
+          "test_id": "e6d51b18eea5f786922cba1228032c54"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_offered_shipping_and_payment_methods_match_baseline[chromium-cz-usd-cs]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "27f2143c658ceb7f8eac392bb7fddc60"
+        },
+        {
+          "executions": 5,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_offered_shipping_and_payment_methods_match_baseline[chromium-cz-usd-cs]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 5
+          },
+          "test_id": "680abc59435a0014bbe9d19f44b20f1f"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_place_order_stays_disabled_until_terms_are_accepted[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "d443286879b86068e78b300f00155daf"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-cs-CZK]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "33ce89a587cd420d570f3a360b131e80"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-cs-EUR]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "ecb157c2c65abf1454a35f5dae54eae3"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-cs-USD]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "cc736b6e9b6bff77278ec6512b121966"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-en-CZK]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "a6f002888acc94445ef9d45b4245429a"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-en-EUR]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "d886559913af2432eb273a1a126f7b4c"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_price_is_displayed_in_locale_currency_format[chromium-en-USD]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "55e67e4cfa5940245acdb48d52ff1098"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[cs-mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "f1f77833198a4b926335bec365b1bb17"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[cs-sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "67192d696c907438c0c43988a8503e4a"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[en-mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "a625ef8a6f5cdbad94e91ba7abf8e515"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[en-sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "4a8705d9815c7ba9b27127ecdba00483"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_stock_total_equals_the_sum_of_its_combinations[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "9c8d68c55dbd2c6ad69c50bdc9caeaf3"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_stock_total_equals_the_sum_of_its_combinations[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "fdb0c2767ecf88854c2bc9023f4d918f"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "89cff5498a3f745fb51cd60435657244"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "13093f6ea9380ba49a3d565a6d1840b7"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_products_schema_exposes_the_fields_used_by_the_tests",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "7e4d517cc9eaf5504d6ba048af62a74e"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_search_result_and_product_images_are_loaded[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "0fe88750cb77a699da768102aac989fb"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_state_is_required_only_for_countries_with_states[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "d3e3e706e78c52c345729b5259544e6b"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "1c913020091ced4c412fce9ebdc19d62"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "fd15e172a57fb59918b96abddc2d3bea"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_variant_attribute_value_matches_baseline[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "6ea8c63ea01bc298f9fff4539e8250fe"
+        },
+        {
+          "executions": 6,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_variant_attribute_value_matches_baseline[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 6
+          },
+          "test_id": "ea2dfe470c56ce768e3209aa7d6016f4"
+        }
+      ]
+    },
+    "pr_smoke": {
+      "executions": 27,
+      "executions_with_retries": 0,
+      "non_passed_executions": 0,
+      "runs": 3,
+      "tests": [
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_api_root_lists_the_resources_exposed_for_the_key",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "9595d103cd45ccaef7608937972f01e8"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "e401cb84800415e2b8cf471042e84af2"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "153d92482f9dc7e75d7b345ffe5f6a6d"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_customer_can_add_selected_variant_in_quantity_two_to_cart[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "3ab20eb8723099154dc0cc863f1bdb18"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "89cff5498a3f745fb51cd60435657244"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "13093f6ea9380ba49a3d565a6d1840b7"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_products_schema_exposes_the_fields_used_by_the_tests",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "7e4d517cc9eaf5504d6ba048af62a74e"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "1c913020091ced4c412fce9ebdc19d62"
+        },
+        {
+          "executions": 3,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 3
+          },
+          "test_id": "fd15e172a57fb59918b96abddc2d3bea"
+        }
+      ]
+    },
+    "pre_submission": {
+      "executions": 30,
+      "executions_with_retries": 0,
+      "non_passed_executions": 0,
+      "runs": 1,
+      "tests": [
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_api_root_lists_the_resources_exposed_for_the_key",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "9595d103cd45ccaef7608937972f01e8"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "e401cb84800415e2b8cf471042e84af2"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_approved_product_exists_and_is_active[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "153d92482f9dc7e75d7b345ffe5f6a6d"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_customer_can_add_selected_variant_in_quantity_two_to_cart[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "3ab20eb8723099154dc0cc863f1bdb18"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[carriers]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "fa5295eb0a28218e8868e49864e7a3d0"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[categories]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "9565dd08a1cd172c15be1d323d7b4786"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[combinations]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "b1c7ac9328bf6108bd8b6b74c2198450"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[countries]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "2f09e9836e934baec1635a6f2f8f514b"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[currencies]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "1ba03f9468da80f495b4ae1ebf6e9b8b"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[manufacturers]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "e72da8620b986bc0c6f0a7cd20a5924d"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[product_option_values]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "78668e1bc0e7e6d39d285d0e69d19b28"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[product_options]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "44c4f820dff02e9f9ba92efa1d56ca7b"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[products]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "7e3a93f15a7e5ebbf34839685c98c786"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[search]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "80ce6d7acf42008c7c67383782bba6e7"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_expected_resource_permits_get[stock_availables]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "9705a6753714bf93178926a643fc28ad"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_guest_customer_can_review_checkout_with_offline_payment[chromium]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "da282a5df6900a3af400495e333a331a"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_invalid_key_is_rejected",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "e81be37e401f69279a036887bcb8e08c"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_key_permits_no_write_operation_on_any_resource",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "3e9a027a7f10fbedba9e4c2c8eff4005"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[cs-mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "f1f77833198a4b926335bec365b1bb17"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[cs-sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "67192d696c907438c0c43988a8503e4a"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[en-mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "a625ef8a6f5cdbad94e91ba7abf8e515"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_name_matches_baseline_in_each_language[en-sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "4a8705d9815c7ba9b27127ecdba00483"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_stock_total_equals_the_sum_of_its_combinations[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "9c8d68c55dbd2c6ad69c50bdc9caeaf3"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_stock_total_equals_the_sum_of_its_combinations[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "fdb0c2767ecf88854c2bc9023f4d918f"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "89cff5498a3f745fb51cd60435657244"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_product_variant_matches_baseline[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "13093f6ea9380ba49a3d565a6d1840b7"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "1c913020091ced4c412fce9ebdc19d62"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_stock_of_the_approved_variant_covers_min_stock[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "fd15e172a57fb59918b96abddc2d3bea"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_variant_attribute_value_matches_baseline[mug]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "6ea8c63ea01bc298f9fff4539e8250fe"
+        },
+        {
+          "executions": 1,
+          "executions_with_retries": 0,
+          "last_status": "passed",
+          "name": "test_variant_attribute_value_matches_baseline[sweater]",
+          "retries": 0,
+          "status_changes": 0,
+          "statuses": {
+            "passed": 1
+          },
+          "test_id": "ea2dfe470c56ce768e3209aa7d6016f4"
+        }
+      ]
+    }
+  },
+  "triage_completeness": {
+    "failed_tests_awaiting_analysis_in_this_run": {
+      "nightly": 0
+    },
+    "untriaged_failures_older_than_one_working_day": "no triage data yet"
+  }
+}
