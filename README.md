@@ -36,7 +36,8 @@ Copy `.env.example` to `.env` and fill in the values. `.env` is never committed.
 | `STANDARD_CUSTOMER_EMAIL`, `STANDARD_CUSTOMER_PASSWORD` | Tests that sign in |
 
 > **API key:** the read-only API key (`PRESTASHOP_READ_API_KEY`) is available from the course
-> instructor. Never commit it or share it publicly.
+> instructor. Never commit it or share it publicly. For CI, add the same values
+> to the GitHub Repository Secrets.
 
 > **Test account:** tests that require sign-in need your own test account. Register it on the
 > training store and put its credentials into your local `.env`. For CI, add the same values
