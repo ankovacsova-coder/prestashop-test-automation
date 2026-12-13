@@ -9,18 +9,7 @@ pipeline and Allure reporting.
 
 Rules for contributors and AI agents are in [`AGENTS.md`](./AGENTS.md).
 
-## Clone & Prerequisites
-
-```bash
-git clone https://github.com/ankovacsova-coder/prestashop-test-automation.git
-cd prestashop-test-automation
-```
-
-Alternatively clone over SSH (first [add an SSH key to your GitHub account](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)):
-
-```bash
-git clone git@github.com:ankovacsova-coder/prestashop-test-automation.git
-```
+## Prerequisites
 
 - **Python 3.14** (`>=3.14,<3.15`) – the only supported version.
 - **Node.js** (version in `.nvmrc`) – only for the local Allure dashboard preview; running tests does not need it.
@@ -45,6 +34,9 @@ Copy `.env.example` to `.env` and fill in the values. `.env` is never committed.
 | `TEST_ENV` | All UI/API tests; the only allowed value is `training` |
 | `PRESTASHOP_READ_API_KEY` | API tests and API-based fixtures |
 | `STANDARD_CUSTOMER_EMAIL`, `STANDARD_CUSTOMER_PASSWORD` | Tests that sign in |
+
+> **API key:** the read-only API key (`PRESTASHOP_READ_API_KEY`) is available from the course
+> instructor. Never commit it or share it publicly.
 
 > **Test account:** tests that require sign-in need your own test account. Register it on the
 > training store and put its credentials into your local `.env`. For CI, add the same values
@@ -84,6 +76,17 @@ pytest -m "regression and not smoke" tests/ui --timeout=900
 
 Registration and order-confirmation tests never run locally; they are deselected outside their CI jobs.
 
+## Test Suites and Markers
+
+All markers are registered in `pytest.ini` (`--strict-markers`). Every test has one area marker,
+one priority marker and (except the registration and order-confirmation exceptions) one suite marker.
+
+| Kind | Markers |
+| --- | --- |
+| Area | `catalog`, `cart`, `checkout`, `login`, `registration`, `account`, `order_confirmation`, `localization`, `api` |
+| Priority | `p1` (critical), `p2` (high) |
+| Suite | `smoke` (PR checks and nightly), `regression` (nightly), `quarantine` (visible separate job, blocks nothing) |
+
 ## Project Structure
 
 | Directory | Content |
@@ -100,7 +103,22 @@ Other directories (`data/`, `factories/`, `scripts/`, `support/`) are described 
 ## CI & Allure Dashboard
 
 Tests run automatically on GitHub Actions (`.github/workflows/tests.yml`): pull-request smoke
-checks, nightly runs and dedicated jobs for registration and order confirmation. Sanitized
-results are published to the
-[Allure Dashboard](https://ankovacsova-coder.github.io/prestashop-test-automation/).
+checks, nightly runs and dedicated jobs for registration and order confirmation.
 Details: chapters 5 and 6 of the [strategy](./docs/test-automation-strategy-prestashop.md).
+
+### Dashboard
+
+- **Where:** the [Allure Dashboard](https://ankovacsova-coder.github.io/prestashop-test-automation/),
+  served by GitHub Pages from the `gh-pages` branch.
+- **Data source:** raw Allure results of the CI jobs. The `publish-dashboard` job sanitizes them
+  with a fail-closed allowlist (`scripts/sanitize_allure_results.py`), merges them per suite and
+  keeps the history. `scripts/check_published_report.py` scans the output before publishing and
+  fails the job on any finding.
+- **Access:** publicly readable by anyone. Only the repository owner can publish to it
+  (pushing and GitHub settings are done exclusively by the owner).
+- **Why public is acceptable:** the target is a shared training store, not a production system,
+  and the repository is public by agreement with the instructor (GitHub Pages on a free account
+  requires it). The dashboard shows only allowlisted, non-personal data: test names, status,
+  duration, suite, risk area and run links.
+- **Never published:** traces, screenshots, videos, credentials, API keys, personal data, raw
+  results or CI artifacts. Trace upload is not used while the repository is public.
