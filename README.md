@@ -41,7 +41,14 @@ Copy `.env.example` to `.env` and fill in the values. `.env` is never committed.
 
 > **Test account:** tests that require sign-in need your own test account. Register it on the
 > training store and put its credentials into your local `.env`. For CI, add the same values
-> to the GitHub Repository Secrets.
+> to the GitHub Repository Secrets. Do not share the account with anyone running tests at the
+> same time (R-PAR-03).
+>
+> The order-confirmation test additionally needs the account to have exactly one saved
+> **Czech** address, used for both delivery and invoice. Create it once manually in the store
+> (*Your account → Addresses*); tests never create or edit addresses. Without it, only that test
+> fails with a "manual prerequisite" message. It runs only in its dedicated CI job, so local
+> runs are not affected.
 
 Unit tests and `pytest --collect-only` do not need any `.env`.
 
