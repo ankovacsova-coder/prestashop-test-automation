@@ -26,7 +26,7 @@ Never ask for or accept secrets, API keys, `.env` content, emails, customer data
 
 ## Procedure
 
-1. Identify the event: `run_id`, `run_attempt`, job, and `junit_id` exactly as shown by `list`.
+1. Identify the event: `run_id`, `run_attempt`, job, and `junit_id` exactly as shown by `list`. Distinguish a failed test from a failed job: if `list` reports "tests did not run" or "cannot verify", there is no test event to triage; describe the job failure only and propose no record.
 2. Read the assertion or error and the failing step. Compare it with the test code and the recorded baseline in `data/`.
 3. Check environment signals in `run-metadata.json` and the summary: HTTP 403/5xx, navigation timeouts, the preflight retry classification (R-RETRY-02), other jobs of the same run failing the same way.
 4. Choose a category:
@@ -47,7 +47,8 @@ Answer in the tester's language with:
 | `category` | one value, or **"nedostatek důkazů" / "insufficient evidence"** |
 | `flaky_state` | `flaky` / `not_flaky` / `unknown` |
 | `false_signal` | `confirmed` / `not_false` / `unknown` |
-| Justification | 2–4 sentences citing the concrete evidence |
+| Observations | facts from the inputs only (assertion, step, status codes, metadata), without interpretation |
+| Justification | 2–4 sentences linking the observations to the proposed category |
 | Missing evidence | what would confirm or change the decision |
 | Next step | ticket for `application`, fix for `test`/`data`, re-check for `environment`/`infrastructure` |
 
