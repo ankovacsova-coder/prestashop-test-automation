@@ -13,10 +13,12 @@ test stability (status and retries per stable test ID from Allure history) and t
 upserted into `dashboard-history/<suite>/failure-events.jsonl` and paired with the triage records
 from the `evidence` branch. Each triage metric states its period, suites and coverage; without
 assessed records it shows "insufficient data", with unreadable evidence "evidence unavailable".
-No value is estimated, and no individual evidence row is published.
+No value is estimated, and no individual evidence row is published. The maintenance summary
+(R-EVID-02) aggregates `data/maintenance-records.jsonl` by month.
 
 Usage: python -m scripts.build_dashboard_metrics --site site --input dashboard-input
        [--evidence evidence/triage-records.jsonl --evidence-state loaded|empty|unavailable]
+       [--maintenance data/maintenance-records.jsonl]
 """
 
 import argparse
@@ -34,6 +36,8 @@ from typing import Any, Final
 
 from config.reporting_policy import POLICIES, PR_SMOKE_FEEDBACK_TARGET_MINUTES
 from config.settings import JOB_TIMEOUT_MINUTES
+from support.maintenance import DECISIONS, MAINTENANCE_FILE, MaintenanceError
+from support.maintenance import load_records as load_maintenance_records
 from support.run_metadata import JUNIT_ID_LABEL
 from support.triage import TriageError, event_key, parse_iso, triage_deadline, validate_record
 
@@ -46,7 +50,9 @@ PRE_SUBMISSION_DIR: Final = "pre-submission"
 HISTORY_FILE: Final = "history.jsonl"
 PIPELINE_RUNS_FILE: Final = "pipeline-runs.jsonl"
 FAILURE_EVENTS_FILE: Final = "failure-events.jsonl"
-NO_MAINTENANCE: Final = "no maintenance data yet"
+NO_MAINTENANCE: Final = "no maintenance records"
+MAINTENANCE_INVALID: Final = "maintenance data invalid"
+MAINTENANCE_MONTHS: Final = 12
 OK: Final = "ok"
 INSUFFICIENT: Final = "insufficient data"
 EVIDENCE_UNAVAILABLE: Final = "evidence unavailable"
@@ -498,12 +504,42 @@ def triage_metrics(
     }
 
 
+def maintenance_metrics(records: Sequence[Mapping[str, Any]] | None) -> dict[str, Any]:
+    """Monthly maintenance summary (R-EVID-02); None means the data file is invalid."""
+    if records is None:
+        return {"status": MAINTENANCE_INVALID, "months": []}
+    if not records:
+        return {"status": NO_MAINTENANCE, "months": []}
+    by_month: dict[str, list[Mapping[str, Any]]] = {}
+    for record in records:
+        by_month.setdefault(str(record["month"]), []).append(record)
+    months = [
+        {
+            "month": month,
+            "records": len(rows),
+            "minutes": sum(int(r["minutes"]) for r in rows),
+            "decisions": {d: n for d in DECISIONS if (n := sum(r["decision"] == d for r in rows))},
+        }
+        for month, rows in sorted(by_month.items(), reverse=True)[:MAINTENANCE_MONTHS]
+    ]
+    return {"status": OK, "months": months}
+
+
+def load_maintenance(path: Path) -> list[dict[str, Any]] | None:
+    try:
+        return load_maintenance_records(path)
+    except (OSError, MaintenanceError) as error:
+        print(f"maintenance records unavailable: {error}")
+        return None
+
+
 def build_metrics(
     site: Path,
     current: Mapping[str, Sequence[Mapping[str, Any]]],
     now: datetime,
     records: Sequence[Mapping[str, Any]] | None = None,
     without_identity: Mapping[str, int] | None = None,
+    maintenance: Sequence[Mapping[str, Any]] | None = (),
 ) -> dict[str, Any]:
     history_root = site / HISTORY_DIR
     suites = (
@@ -535,7 +571,7 @@ def build_metrics(
         ),
         "test_stability": stability,
         **triage,
-        "maintenance": NO_MAINTENANCE,
+        "maintenance": maintenance_metrics(maintenance),
         "triage_completeness": {
             "failed_tests_awaiting_analysis_in_this_run": awaiting,
             "failed_tests_without_event_identity_in_this_run": dict(without_identity or {}),
@@ -701,10 +737,26 @@ def render_metrics_html(metrics: Mapping[str, Any]) -> str:
                     f"without event identity: {missing}" if missing else "-",
                     "this publication",
                 ],
-                ["Maintenance", metrics["maintenance"], "-", "-"],
             ],
         )
     )
+    maintenance = metrics["maintenance"]
+    parts.append(
+        "<h3>Maintenance</h3><p>Monthly summary of <code>data/maintenance-records.jsonl</code> "
+        "(R-EVID-02); the last 12 months with records.</p>"
+    )
+    if maintenance["status"] == OK:
+        parts.append(
+            _table(
+                ["Month", "Records", "Maintenance minutes", "Decisions"],
+                (
+                    [m["month"], m["records"], m["minutes"], _pairs(m["decisions"])]
+                    for m in maintenance["months"]
+                ),
+            )
+        )
+    else:
+        parts.append(f'<p class="na">{_e(maintenance["status"])}</p>')
     return _page("PrestaShop test metrics", "\n".join(parts))
 
 
@@ -773,8 +825,10 @@ def build(
     now: datetime,
     evidence: Path | None = None,
     evidence_state: str = "unavailable",
+    maintenance: Path = MAINTENANCE_FILE,
 ) -> dict[str, Any]:
     records = load_evidence(evidence, evidence_state)
+    maintenance_records = load_maintenance(maintenance)
     current = load_suite_results(input_dir)
     without_identity: dict[str, int] = {}
     for suite, results in current.items():
@@ -785,7 +839,7 @@ def build(
         events, without_identity[suite] = failure_events(suite, results)
         if events:
             upsert_failure_events(site / HISTORY_DIR / suite / FAILURE_EVENTS_FILE, events)
-    metrics = build_metrics(site, current, now, records, without_identity)
+    metrics = build_metrics(site, current, now, records, without_identity, maintenance_records)
     _write_atomic(site / METRICS_JSON, json.dumps(metrics, indent=2, sort_keys=True) + "\n")
     _write_atomic(site / METRICS_HTML, render_metrics_html(metrics))
     _write_atomic(site / INDEX_HTML, render_index_html(site))
@@ -799,6 +853,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT"))
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--evidence-state", choices=EVIDENCE_STATES, default="unavailable")
+    parser.add_argument("--maintenance", type=Path, default=MAINTENANCE_FILE)
     args = parser.parse_args(argv)
     try:
         metrics = build(
@@ -808,6 +863,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             datetime.now(UTC),
             args.evidence,
             args.evidence_state,
+            args.maintenance,
         )
     except MetricsError as error:
         print(f"dashboard metrics failed: {error}", file=sys.stderr)

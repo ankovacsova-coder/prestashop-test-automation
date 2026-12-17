@@ -12,12 +12,14 @@ from scripts.build_dashboard_metrics import (
     EVIDENCE_UNAVAILABLE,
     FAILURE_EVENTS_FILE,
     INSUFFICIENT,
+    MAINTENANCE_INVALID,
     NO_MAINTENANCE,
     MetricsError,
     build,
     failure_events,
     feedback_time,
     main,
+    maintenance_metrics,
     pipeline_record,
     stability_metrics,
     upsert_failure_events,
@@ -225,12 +227,12 @@ def test_build_writes_outputs_and_triage_metrics_without_evidence(tmp_path: Path
     input_dir = _write_input(tmp_path, "pr_smoke", [_result("failed")])
     (input_dir / "quarantine").mkdir()
 
-    metrics = build(site, input_dir, "1", NOW)
+    metrics = build(site, input_dir, "1", NOW, maintenance=tmp_path / "missing.jsonl")
 
     assert metrics["pr_smoke_feedback_time"]["last_minutes"] == 7.5
     for name in ("confirmed_false_failure_rate", "application_failures", "failure_analysis_time"):
         assert metrics[name]["status"] == EVIDENCE_UNAVAILABLE, name
-    assert metrics["maintenance"] == NO_MAINTENANCE
+    assert metrics["maintenance"] == {"status": NO_MAINTENANCE, "months": []}
     completeness = metrics["triage_completeness"]
     late = completeness["untriaged_failures_older_than_one_working_day"]
     assert late["status"] == EVIDENCE_UNAVAILABLE
@@ -456,3 +458,32 @@ def test_diagnostic_input_is_refused(tmp_path: Path) -> None:
     input_dir = _write_input(tmp_path, "diagnostic", [_result()])
 
     assert main(["--site", str(tmp_path / "site"), "--input", str(input_dir)]) == 1
+
+
+def test_maintenance_summary_groups_by_month_newest_first() -> None:
+    test = "tests.ui.test_cart::test_add[chromium]"
+    records = [
+        {"month": "2026-06", "junit_id": test, "minutes": 30, "decision": "fixed"},
+        {"month": "2026-07", "junit_id": test, "minutes": 15, "decision": "kept"},
+        {"month": "2026-07", "junit_id": test, "minutes": 45, "decision": "moved"},
+    ]
+
+    summary = maintenance_metrics(records)
+
+    assert summary["status"] == "ok"
+    assert summary["months"] == [
+        {"month": "2026-07", "records": 2, "minutes": 60, "decisions": {"moved": 1, "kept": 1}},
+        {"month": "2026-06", "records": 1, "minutes": 30, "decisions": {"fixed": 1}},
+    ]
+
+
+def test_invalid_maintenance_file_is_shown_not_fatal(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    input_dir = _write_input(tmp_path, "pr_smoke", [_result()])
+    broken = tmp_path / "maintenance.jsonl"
+    broken.write_text('{"month": "2026-07", "note": "free text"}\n', encoding="utf-8")
+
+    metrics = build(site, input_dir, "1", NOW, maintenance=broken)
+
+    assert metrics["maintenance"] == {"status": MAINTENANCE_INVALID, "months": []}
+    assert MAINTENANCE_INVALID in (site / "metrics.html").read_text(encoding="utf-8")
