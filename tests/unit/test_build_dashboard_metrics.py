@@ -308,6 +308,18 @@ def _publish(
     return build(tmp_path / "site", input_dir, "1", now, **evidence)
 
 
+def _generate_history(tmp_path: Path, moment: datetime, executions: int = 50) -> str:
+    """Stand-in for `allure generate`: append one nightly history entry; returns its uuid."""
+    folder = tmp_path / "site" / "dashboard-history" / "nightly"
+    folder.mkdir(parents=True, exist_ok=True)
+    entry = _history_entry(
+        int(moment.timestamp() * 1000), {str(i): "passed" for i in range(executions)}
+    )
+    with (folder / "history.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry) + "\n")
+    return str(entry["uuid"])
+
+
 def test_failure_events_keep_identity_and_never_guess_the_attempt() -> None:
     events, without = failure_events(
         "nightly",
@@ -354,6 +366,7 @@ def test_empty_evidence_gives_insufficient_data_and_a_legitimate_late_count(
 
 
 def test_two_publications_pair_a_failure_with_its_later_triage_record(tmp_path: Path) -> None:
+    _generate_history(tmp_path, NOW)
     _publish(tmp_path, [_failure()], NOW, evidence_state="empty")
     later = NOW + timedelta(days=3)  # Saturday: the Thursday deadline has passed
 
@@ -384,13 +397,7 @@ def test_two_publications_pair_a_failure_with_its_later_triage_record(tmp_path: 
 
 
 def test_application_and_confirmed_false_signals_are_counted(tmp_path: Path) -> None:
-    site = tmp_path / "site" / "dashboard-history" / "nightly"
-    site.mkdir(parents=True)
-    stamp = int(NOW.timestamp() * 1000)
-    (site / "history.jsonl").write_text(
-        json.dumps(_history_entry(stamp, {str(i): "passed" for i in range(50)})) + "\n",
-        encoding="utf-8",
-    )
+    _generate_history(tmp_path, NOW)
     second = "tests.ui.test_cart::test_remove[chromium]"
     evidence = _evidence(
         tmp_path,
@@ -434,6 +441,77 @@ def test_unmatched_records_are_only_an_aggregate_but_backfill_counts(tmp_path: P
     assert metrics["failure_analysis_time"]["without_time"] == 1
     late = metrics["triage_completeness"]["untriaged_failures_older_than_one_working_day"]
     assert late["failure_events"] == 0
+    assert late["status"] == INSUFFICIENT
+
+
+def test_late_count_needs_assessable_events_even_with_history(tmp_path: Path) -> None:
+    _generate_history(tmp_path, NOW)
+
+    metrics = _publish(
+        tmp_path, [_failure(attempt=""), _failure(junit_id=None)], NOW, evidence_state="empty"
+    )
+
+    late = metrics["triage_completeness"]["untriaged_failures_older_than_one_working_day"]
+    assert (late["status"], late["failure_events"]) == (INSUFFICIENT, 0)
+    assert metrics["triage_completeness"]["failed_tests_without_event_identity_in_this_run"] == {
+        "nightly": 2
+    }
+    assert "0 (none)" not in (tmp_path / "site" / "metrics.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("t0", [T0, None], ids=["with-t0", "without-t0"])
+def test_backfill_outside_the_history_does_not_change_the_false_failure_rate(
+    tmp_path: Path, t0: str | None
+) -> None:
+    _generate_history(tmp_path, NOW)
+    evidence = _evidence(
+        tmp_path,
+        _record(false_signal="confirmed"),
+        _record(run_id="777", backfill=True, t0=t0, false_signal="confirmed"),
+    )
+
+    metrics = _publish(
+        tmp_path, [_failure()], NOW + timedelta(hours=1), evidence=evidence, evidence_state="loaded"
+    )
+
+    rate = metrics["confirmed_false_failure_rate"]
+    assert (rate["confirmed"], rate["assessed"], rate["executions"]) == (1, 1, 50)
+    assert rate["outside_denominator"] == 1
+    assert rate["rate_percent"] == 2.0
+    assert metrics["application_failures"]["classified"] == 2
+
+
+def test_failure_counts_only_while_its_execution_is_in_the_denominator(tmp_path: Path) -> None:
+    generated = datetime(2026, 7, 1, 10, 12, 30, tzinfo=UTC)  # 5 minutes after t0
+    _generate_history(tmp_path, generated)
+    _publish(tmp_path, [_failure()], NOW, evidence_state="empty")
+    evidence = _evidence(tmp_path, _record(false_signal="confirmed"))
+
+    # The window starts between t0 and the history entry: counted on both sides.
+    inside = _publish(
+        tmp_path,
+        [],
+        generated + timedelta(days=30, minutes=-3),
+        evidence=evidence,
+        evidence_state="loaded",
+    )
+    # The window starts after the history entry: counted on neither side.
+    outside = _publish(
+        tmp_path,
+        [],
+        generated + timedelta(days=30, minutes=1),
+        evidence=evidence,
+        evidence_state="loaded",
+    )
+
+    rate_in = inside["confirmed_false_failure_rate"]
+    assert (rate_in["status"], rate_in["confirmed"], rate_in["executions"]) == ("ok", 1, 50)
+    rate_out = outside["confirmed_false_failure_rate"]
+    assert (rate_out["status"], rate_out["confirmed"], rate_out["executions"]) == (
+        INSUFFICIENT,
+        0,
+        0,
+    )
 
 
 def test_invalid_evidence_is_treated_as_unavailable(tmp_path: Path) -> None:

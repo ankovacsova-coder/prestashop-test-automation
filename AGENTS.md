@@ -14,7 +14,7 @@ Short reminders only; the wording in the strategy's home section prevails.
 
 - **Structure and layers (4.1, 4.4, 4.5):** tests hold business assertions and markers; page objects hold locators and actions only (no `expect`, test data, or fixed waits); flows are added only on the second real use. Introduce folders from 4.1 only when they have a concrete first use.
 - **Configuration (4.3):** `config/environments.py` (only `TEST_ENV=training`), `config/settings.py` (timeouts, registration domain, lazy required-variable checks), `config/reporting_policy.py` (single source of reporting rules, R-REP-01). Never hard-code URLs, timeouts, or retention elsewhere.
-- **Markers (4.4):** every test has one area marker, one priority marker (`p1`/`p2`), and – outside the R-STATE exceptions – one suite marker (`smoke`/`regression`); all registered in `pytest.ini` with `--strict-markers`.
+- **Markers (4.4):** every UI and API test has one area marker, one priority marker (`p1`/`p2`), and – outside the R-STATE exceptions – one suite marker (`smoke`/`regression`); a quarantined test additionally has `quarantine`. Unit tests carry no markers. All markers are registered in `pytest.ini` with `--strict-markers`.
 - **R-API:** only `PrestaShopWebserviceClient` talks to `/api/`; GET only; key in the `Authorization` header only; no `customers`/addresses/orders without approval.
 - **R-PRE:** a scenario joins a suite only with recorded prerequisites; expected values come from the recorded baseline.
 - **R-STATE:** regular suites never create accounts or orders; registration and order confirmation only in their dedicated jobs, never retried after submission.
