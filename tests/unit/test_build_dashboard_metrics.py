@@ -1,7 +1,7 @@
-"""Dashboard metrics: feedback time, stability, triage placeholders (6.3, R-EVID-04)."""
+"""Dashboard metrics: feedback time, stability, triage metrics (6.3, R-EVID-04)."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,14 +9,18 @@ import pytest
 
 from config.reporting_policy import PR_SMOKE_FEEDBACK_TARGET_MINUTES
 from scripts.build_dashboard_metrics import (
+    EVIDENCE_UNAVAILABLE,
+    FAILURE_EVENTS_FILE,
+    INSUFFICIENT,
     NO_MAINTENANCE,
-    NO_TRIAGE,
     MetricsError,
     build,
+    failure_events,
     feedback_time,
     main,
     pipeline_record,
     stability_metrics,
+    upsert_failure_events,
     upsert_pipeline_record,
 )
 
@@ -210,7 +214,7 @@ def test_metrics_page_lists_id_and_escaped_full_name_in_one_row(tmp_path: Path) 
     assert "<tr><td>a</td><td>tests.ui.test_cart#test_&lt;b&gt;&amp;</td>" in page
 
 
-def test_build_writes_outputs_with_placeholders_for_triage(tmp_path: Path) -> None:
+def test_build_writes_outputs_and_triage_metrics_without_evidence(tmp_path: Path) -> None:
     site = tmp_path / "site"
     history = site / "dashboard-history" / "pr_smoke"
     history.mkdir(parents=True)
@@ -224,20 +228,213 @@ def test_build_writes_outputs_with_placeholders_for_triage(tmp_path: Path) -> No
     metrics = build(site, input_dir, "1", NOW)
 
     assert metrics["pr_smoke_feedback_time"]["last_minutes"] == 7.5
-    assert metrics["confirmed_false_failure_rate"] == NO_TRIAGE
-    assert metrics["regressions_found"] == NO_TRIAGE
-    assert metrics["failure_analysis_time"] == NO_TRIAGE
+    for name in ("confirmed_false_failure_rate", "application_failures", "failure_analysis_time"):
+        assert metrics[name]["status"] == EVIDENCE_UNAVAILABLE, name
     assert metrics["maintenance"] == NO_MAINTENANCE
     completeness = metrics["triage_completeness"]
-    assert completeness["untriaged_failures_older_than_one_working_day"] == NO_TRIAGE
+    late = completeness["untriaged_failures_older_than_one_working_day"]
+    assert late["status"] == EVIDENCE_UNAVAILABLE
     assert completeness["failed_tests_awaiting_analysis_in_this_run"] == {"pr_smoke": 1}
+    assert completeness["failed_tests_without_event_identity_in_this_run"] == {"pr_smoke": 1}
+    assert metrics["evidence"] == {"state": "unavailable"}
     assert not (site / "dashboard-history" / "quarantine").exists()
+    assert not (history / FAILURE_EVENTS_FILE).exists()
     assert json.loads((site / "dashboard-metrics.json").read_text(encoding="utf-8")) == metrics
     page = (site / "metrics.html").read_text(encoding="utf-8")
     assert "PR smoke feedback time" in page
     assert "Test stability" in page
-    assert NO_TRIAGE in page
+    assert EVIDENCE_UNAVAILABLE in page
     assert 'href="reports/pr_smoke/index.html"' in (site / "index.html").read_text(encoding="utf-8")
+
+
+# --- triage metrics (R-EVID-04) ----------------------------------------------------------------
+
+JUNIT = "tests.ui.test_cart::test_add[chromium]"
+T0 = "2026-07-01T10:07:30Z"  # Wednesday; deadline Thursday 23:59:59 Europe/Prague
+
+
+def _failure(
+    junit_id: str | None = JUNIT,
+    attempt: str = "1",
+    status: str = "failed",
+    priority: str = "p1",
+) -> dict[str, Any]:
+    result = _result(status, finish=T0)
+    result["parameters"] += [
+        {"name": "run_id", "value": "555", "excluded": True},
+        {"name": "run_attempt", "value": attempt, "excluded": True},
+    ]
+    result["labels"] = [{"name": "tag", "value": priority}, {"name": "job", "value": "nightly-ui"}]
+    if junit_id:
+        result["labels"].append({"name": "junit_id", "value": junit_id})
+    return result
+
+
+def _record(**changes: Any) -> dict[str, Any]:
+    record = {
+        "run_id": "555",
+        "run_attempt": 1,
+        "job": "nightly-ui",
+        "suite": "nightly",
+        "junit_id": JUNIT,
+        "category": "test",
+        "flaky_state": "unknown",
+        "false_signal": "unknown",
+        "decided_at": "2026-07-01T12:07:30Z",
+        "recorded_at": "2026-07-02T08:00:00Z",
+        "t0": T0,
+        "backfill": False,
+    }
+    return {**record, **changes}
+
+
+def _evidence(tmp_path: Path, *records: dict[str, Any]) -> Path:
+    path = tmp_path / "evidence" / "triage-records.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    return path
+
+
+def _publish(
+    tmp_path: Path, results: list[dict[str, Any]], now: datetime, **evidence: Any
+) -> dict[str, Any]:
+    input_dir = tmp_path / f"input-{now:%d%H%M}"
+    folder = input_dir / "nightly"
+    folder.mkdir(parents=True, exist_ok=True)
+    for index, result in enumerate(results):
+        (folder / f"j-{index}-result.json").write_text(json.dumps(result), encoding="utf-8")
+    return build(tmp_path / "site", input_dir, "1", now, **evidence)
+
+
+def test_failure_events_keep_identity_and_never_guess_the_attempt() -> None:
+    events, without = failure_events(
+        "nightly",
+        [_failure(), _failure(attempt=""), _failure(junit_id=None), _failure(status="passed")],
+    )
+
+    assert without == 2
+    assert events == [
+        {
+            "run_id": "555",
+            "run_attempt": 1,
+            "job": "nightly-ui",
+            "junit_id": JUNIT,
+            "suite": "nightly",
+            "t0": T0,
+            "status": "failed",
+            "priority": "p1",
+        }
+    ]
+
+
+def test_failure_events_upsert_by_event_key(tmp_path: Path) -> None:
+    path = tmp_path / FAILURE_EVENTS_FILE
+    events, _ = failure_events("nightly", [_failure()])
+    upsert_failure_events(path, events)
+    upsert_failure_events(path, [{**events[0], "status": "broken"}])
+
+    assert [json.loads(line)["status"] for line in path.read_text().splitlines()] == ["broken"]
+
+
+def test_empty_evidence_gives_insufficient_data_and_a_legitimate_late_count(
+    tmp_path: Path,
+) -> None:
+    metrics = _publish(tmp_path, [_failure()], NOW, evidence_state="empty")
+
+    assert metrics["evidence"] == {"state": "empty", "records": 0, "unmatched_records": 0}
+    for name in ("confirmed_false_failure_rate", "application_failures", "failure_analysis_time"):
+        assert metrics[name]["status"] == INSUFFICIENT, name
+    late = metrics["triage_completeness"]["untriaged_failures_older_than_one_working_day"]
+    assert (late["status"], late["late"], late["within_deadline"]) == ("ok", 0, 1)
+    page = (tmp_path / "site" / "metrics.html").read_text(encoding="utf-8")
+    assert INSUFFICIENT in page
+    assert "0 (none)" in page
+
+
+def test_two_publications_pair_a_failure_with_its_later_triage_record(tmp_path: Path) -> None:
+    _publish(tmp_path, [_failure()], NOW, evidence_state="empty")
+    later = NOW + timedelta(days=3)  # Saturday: the Thursday deadline has passed
+
+    without_record = _publish(tmp_path, [], later, evidence_state="empty")
+    evidence = _evidence(tmp_path, _record())
+    paired = _publish(tmp_path, [], later, evidence=evidence, evidence_state="loaded")
+
+    late_before = without_record["triage_completeness"][
+        "untriaged_failures_older_than_one_working_day"
+    ]
+    late_after = paired["triage_completeness"]["untriaged_failures_older_than_one_working_day"]
+    assert (late_before["late"], late_after["late"], late_after["triaged"]) == (1, 0, 1)
+    assert paired["evidence"] == {"state": "loaded", "records": 1, "unmatched_records": 0}
+    assert paired["failure_analysis_time"]["median_minutes"] == 120.0
+    application = paired["application_failures"]
+    assert (application["status"], application["classified"], application["application"]) == (
+        "ok",
+        1,
+        0,
+    )
+    # A `test` record with an unknown false signal changes neither the false-failure rate nor
+    # the application count.
+    assert paired["confirmed_false_failure_rate"]["status"] == INSUFFICIENT
+    assert paired["confirmed_false_failure_rate"]["unknown"] == 1
+    page = (tmp_path / "site" / "metrics.html").read_text(encoding="utf-8")
+    assert JUNIT not in page
+    assert "555" not in (tmp_path / "site" / "dashboard-metrics.json").read_text(encoding="utf-8")
+
+
+def test_application_and_confirmed_false_signals_are_counted(tmp_path: Path) -> None:
+    site = tmp_path / "site" / "dashboard-history" / "nightly"
+    site.mkdir(parents=True)
+    stamp = int(NOW.timestamp() * 1000)
+    (site / "history.jsonl").write_text(
+        json.dumps(_history_entry(stamp, {str(i): "passed" for i in range(50)})) + "\n",
+        encoding="utf-8",
+    )
+    second = "tests.ui.test_cart::test_remove[chromium]"
+    evidence = _evidence(
+        tmp_path,
+        _record(category="application", false_signal="not_false"),
+        _record(junit_id=second, false_signal="confirmed", decided_at=None),
+    )
+
+    metrics = _publish(
+        tmp_path,
+        [_failure(), _failure(junit_id=second, priority="p2")],
+        NOW + timedelta(days=1),
+        evidence=evidence,
+        evidence_state="loaded",
+    )
+
+    rate = metrics["confirmed_false_failure_rate"]
+    assert (rate["status"], rate["confirmed"], rate["assessed"], rate["executions"]) == (
+        "ok",
+        1,
+        2,
+        50,
+    )
+    assert rate["rate_percent"] == 2.0
+    application = metrics["application_failures"]
+    assert (application["application"], application["by_priority"]) == (1, {"p1": 1})
+    assert metrics["failure_analysis_time"]["without_time"] == 1
+
+
+def test_unmatched_records_are_only_an_aggregate(tmp_path: Path) -> None:
+    evidence = _evidence(tmp_path, _record(run_id="999"), _record(run_id="998", backfill=True))
+
+    metrics = _publish(
+        tmp_path, [], NOW + timedelta(days=1), evidence=evidence, evidence_state="loaded"
+    )
+
+    assert metrics["evidence"]["unmatched_records"] == 1
+    assert metrics["application_failures"]["classified"] == 1
+
+
+def test_invalid_evidence_is_treated_as_unavailable(tmp_path: Path) -> None:
+    evidence = _evidence(tmp_path, _record(note="free text"))
+
+    metrics = _publish(tmp_path, [_failure()], NOW, evidence=evidence, evidence_state="loaded")
+
+    assert metrics["evidence"] == {"state": "unavailable"}
+    assert metrics["failure_analysis_time"]["status"] == EVIDENCE_UNAVAILABLE
 
 
 def test_html_is_escaped(tmp_path: Path) -> None:

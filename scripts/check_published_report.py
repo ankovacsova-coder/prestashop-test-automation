@@ -53,7 +53,7 @@ ALLOWED_TOP_LEVEL: Final = frozenset(
         "pre-submission",
     }
 )
-HISTORY_FILES: Final = frozenset({"history.jsonl", "pipeline-runs.jsonl"})
+HISTORY_FILES: Final = frozenset({"history.jsonl", "pipeline-runs.jsonl", "failure-events.jsonl"})
 DASHBOARD_SUITES: Final = frozenset(
     key for key, policy in POLICIES.items() if policy.history_retention_days is not None
 )

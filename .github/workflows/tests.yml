@@ -878,10 +878,40 @@ jobs:
           for history in site/dashboard-history/*/; do
             python -m scripts.prune_allure_history --suite "$(basename "$history")"
           done
+      - name: Read triage evidence
+        # R-EVID-04: triage records from the `evidence` branch (public read, no token). A read
+        # error never fails publication; the triage metrics then show "evidence unavailable".
+        id: evidence
+        if: ${{ steps.prepare.outputs.found == 'true' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          state=unavailable
+          if heads="$(git ls-remote --heads "$remote" evidence)"; then
+            lease="$(printf '%s' "$heads" | cut -f1)"
+            if [ -z "$lease" ]; then
+              state=empty
+            elif git init -q evidence-read \
+              && git -C evidence-read fetch -q --depth 1 "$remote" refs/heads/evidence \
+              && [ "$(git -C evidence-read rev-parse FETCH_HEAD)" = "$lease" ] \
+              && git -C evidence-read checkout -q FETCH_HEAD; then
+              if [ -s evidence-read/triage-records.jsonl ]; then
+                state=loaded
+              else
+                state=empty
+              fi
+            fi
+          fi
+          echo "::notice title=Dashboard::triage evidence ${state}"
+          echo "state=${state}" >> "$GITHUB_OUTPUT"
       - name: Build dashboard metrics
         if: ${{ steps.prepare.outputs.found == 'true' }}
+        env:
+          EVIDENCE_STATE: ${{ steps.evidence.outputs.state || 'unavailable' }}
         run: |
-          python -m scripts.build_dashboard_metrics --site site --input dashboard-input
+          python -m scripts.build_dashboard_metrics --site site --input dashboard-input \
+            --evidence evidence-read/triage-records.jsonl --evidence-state "$EVIDENCE_STATE"
           touch site/.nojekyll
       - name: Check published report
         # Last check before publication; any finding fails the job and nothing is pushed.

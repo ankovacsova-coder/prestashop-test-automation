@@ -109,6 +109,7 @@ def test_summary_lists_failed_names_only_with_artifacts_link(tmp_path: Path) -> 
             "GITHUB_SERVER_URL": "https://github.com",
             "GITHUB_REPOSITORY": "o/r",
             "GITHUB_RUN_ID": "42",
+            "LEAK_GATE_OUTCOME": "success",
         },
         "nightly",
     )
@@ -119,14 +120,41 @@ def test_summary_lists_failed_names_only_with_artifacts_link(tmp_path: Path) -> 
     assert "42" in text
 
 
+@pytest.mark.parametrize("gate", ["failure", "skipped", ""])
+def test_summary_withholds_failed_ids_unless_the_leak_gate_passed(
+    tmp_path: Path, gate: str
+) -> None:
+    _write(
+        tmp_path / "junit.xml",
+        '<testsuites><testsuite><testcase classname="tests.ui.test_a" name="test_bad_one">'
+        '<failure message="x"/></testcase></testsuite></testsuites>',
+    )
+    env = {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2", "GITHUB_JOB": "nightly-ui"}
+    text = summary.render(tmp_path, {**env, "LEAK_GATE_OUTCOME": gate}, "nightly")
+    assert "test\\_bad\\_one" not in text
+    assert "1 failed test(s); test ids withheld" in text
+    assert "run_id `42`, run_attempt `2`, job `nightly-ui`" in text
+
+
+def test_summary_never_guesses_the_attempt(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "junit.xml",
+        '<testsuites><testsuite><testcase classname="t" name="n"><failure message="x"/>'
+        "</testcase></testsuite></testsuites>",
+    )
+    text = summary.render(tmp_path, {"GITHUB_RUN_ID": "42", "LEAK_GATE_OUTCOME": "success"}, None)
+    assert "run_attempt `unknown`, job `unknown`" in text
+
+
 def test_summary_caps_the_failed_list(tmp_path: Path) -> None:
     cases = "".join(
         f'<testcase classname="t" name="n{i}"><failure message="x"/></testcase>' for i in range(60)
     )
     _write(tmp_path / "junit.xml", f"<testsuites><testsuite>{cases}</testsuite></testsuites>")
-    text = summary.render(tmp_path, {}, None)
+    text = summary.render(tmp_path, {"LEAK_GATE_OUTCOME": "success"}, None)
     assert text.count("n5") < 60
     assert "n59" not in text
+    assert "n49" in text
 
 
 def test_summary_without_junit_does_not_fail(tmp_path: Path) -> None:
@@ -555,6 +583,7 @@ def test_publish_pipeline_order_and_checks() -> None:
         "allure generate",
         "scripts.strip_report_analytics",
         "scripts.prune_allure_history",
+        "refs/heads/evidence",
         "scripts.build_dashboard_metrics",
         "scripts.check_published_report",
         "commit -q",
@@ -579,6 +608,20 @@ def test_publish_restores_only_published_content_and_cleans_the_generate_env() -
     assert "GIT_DIR=/nonexistent" in body
     assert "pattern: '{raw-allure-results,junit-metadata}-*'" in body
     assert "pr_smoke|nightly|quarantine|pre_submission|scheduled_registration) ;;" in body
+
+
+def test_publish_reads_evidence_without_a_token_and_never_fails_on_it() -> None:
+    steps = _steps(_jobs()["publish-dashboard"])
+    read = next(s for s in steps if s.startswith("name: Read triage evidence"))
+    assert "set -uo pipefail" in read
+    assert "set -e" not in read
+    assert "GITHUB_TOKEN" not in read
+    assert "state=unavailable" in read
+    assert "evidence-read" in read
+    assert "site/" not in read
+    build_step = next(s for s in steps if "scripts.build_dashboard_metrics" in s)
+    assert "EVIDENCE_STATE: ${{ steps.evidence.outputs.state || 'unavailable' }}" in build_step
+    assert '--evidence-state "$EVIDENCE_STATE"' in build_step
 
 
 # --- order confirmation (R-STATE-03 to R-STATE-06, R-PAR-03) -----------------------------------

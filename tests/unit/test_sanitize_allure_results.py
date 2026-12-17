@@ -120,6 +120,54 @@ def test_pipeline_fields_prefer_the_job_start(tmp_path: Path) -> None:
     assert params["pipeline_duration_seconds"] == "480.0"
 
 
+def _junit(value: str) -> dict[str, Any]:
+    raw = _result("test_fail", "failed")
+    raw["labels"] = [*raw["labels"], {"name": "junit_id", "value": value}]
+    return raw
+
+
+def test_event_identity_is_kept(tmp_path: Path) -> None:
+    metadata = {**METADATA, "run_id": "123", "run_attempt": 2, "job": "nightly-ui"}
+    source = _write(
+        tmp_path / "nightly-ui", [_junit("tests.ui.test_cart::test_fail[en-CZK]")], metadata
+    )
+    output = tmp_path / "out"
+    sanitize([source], output)
+    data = json.loads(next(output.iterdir()).read_text(encoding="utf-8"))
+    labels = {label["name"]: label["value"] for label in data["labels"] if label["name"] != "tag"}
+    assert labels["junit_id"] == "tests.ui.test_cart::test_fail[en-CZK]"
+    assert labels["job"] == "nightly-ui"
+    params = {p["name"]: p["value"] for p in data["parameters"]}
+    assert (params["run_id"], params["run_attempt"]) == ("123", "2")
+
+
+def test_missing_attempt_stays_empty(tmp_path: Path) -> None:
+    source = _write(tmp_path / "job-a", [_result()])
+    output = tmp_path / "out"
+    sanitize([source], output)
+    data = json.loads(next(output.iterdir()).read_text(encoding="utf-8"))
+    params = {p["name"]: p["value"] for p in data["parameters"]}
+    assert params["run_attempt"] == ""
+    assert not [label for label in data["labels"] if label["name"] == "junit_id"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "tests.ui.t::test_x[11000]",
+        "tests.ui.t::test_x[a@b.cz]",
+        "tests.ui.t::x[https://h/]",
+        "no-separator",
+    ],
+    ids=["digits", "email", "url", "shape"],
+)
+def test_unsafe_junit_id_fails_closed(tmp_path: Path, value: str) -> None:
+    source = _write(tmp_path / "job-a", [_junit(value)])
+    with pytest.raises(SanitizationError, match="junit_id"):
+        sanitize([source], tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
 def test_pipeline_fields_fall_back_to_the_pytest_times(tmp_path: Path) -> None:
     source = _write(tmp_path / "job-a", [_result()])
     output = tmp_path / "out"

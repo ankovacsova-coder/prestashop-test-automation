@@ -12,6 +12,7 @@ from config.settings import (
     GENERATED_IDENTIFIER_PREFIXES,
     PROJECT_ROOT,
 )
+from scripts.build_dashboard_metrics import FAILURE_EVENTS_FILE, upsert_failure_events
 from scripts.check_published_report import (
     CheckError,
     check_site,
@@ -115,6 +116,25 @@ def test_secret_in_history_fails(tmp_path: Path, vendor: frozenset[str]) -> None
     problems = check_site(site, vendor, ENV)
 
     assert "secret_value" in problems["dashboard-history/nightly/pipeline-runs.jsonl"]
+
+
+def test_failure_events_written_by_the_metrics_build_pass(
+    tmp_path: Path, vendor: frozenset[str]
+) -> None:
+    site = _site(tmp_path)
+    event = {
+        "run_id": "46685172737",
+        "run_attempt": 1,
+        "job": "nightly-ui",
+        "junit_id": "tests.ui.test_checkout::test_guest_customer_can_review_checkout[chromium]",
+        "suite": "nightly",
+        "t0": "2026-07-01T10:07:30Z",
+        "status": "failed",
+        "priority": "p1",
+    }
+    upsert_failure_events(site / "dashboard-history" / "nightly" / FAILURE_EVENTS_FILE, [event])
+
+    assert check_site(site, vendor, ENV) == {}
 
 
 @pytest.mark.parametrize(

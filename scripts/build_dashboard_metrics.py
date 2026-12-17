@@ -7,12 +7,16 @@ Runs in `publish-dashboard` after `allure generate` and history pruning:
 2. writes `dashboard-metrics.json` and `metrics.html` (aggregates only) and the landing
    `index.html` at the site root.
 
-Metrics: PR smoke feedback time (from `pipeline_*` fields that originate in `run-metadata.json`)
-and test stability (status and retries per stable test ID from Allure history). Metrics that
-need triage or maintenance records show "no triage data yet" / "no maintenance data yet" until
-`record-triage` exists; no value is estimated.
+Metrics: PR smoke feedback time (from `pipeline_*` fields that originate in `run-metadata.json`),
+test stability (status and retries per stable test ID from Allure history) and the triage metrics
+(R-EVID-04). Failed results with an event identity (`run_id + run_attempt + job + junit_id`) are
+upserted into `dashboard-history/<suite>/failure-events.jsonl` and paired with the triage records
+from the `evidence` branch. Each triage metric states its period, suites and coverage; without
+assessed records it shows "insufficient data", with unreadable evidence "evidence unavailable".
+No value is estimated, and no individual evidence row is published.
 
 Usage: python -m scripts.build_dashboard_metrics --site site --input dashboard-input
+       [--evidence evidence/triage-records.jsonl --evidence-state loaded|empty|unavailable]
 """
 
 import argparse
@@ -24,12 +28,14 @@ import statistics
 import sys
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
 from config.reporting_policy import POLICIES, PR_SMOKE_FEEDBACK_TARGET_MINUTES
 from config.settings import JOB_TIMEOUT_MINUTES
+from support.run_metadata import JUNIT_ID_LABEL
+from support.triage import TriageError, event_key, parse_iso, triage_deadline, validate_record
 
 METRICS_JSON: Final = "dashboard-metrics.json"
 METRICS_HTML: Final = "metrics.html"
@@ -39,8 +45,16 @@ REPORTS_DIR: Final = "reports"
 PRE_SUBMISSION_DIR: Final = "pre-submission"
 HISTORY_FILE: Final = "history.jsonl"
 PIPELINE_RUNS_FILE: Final = "pipeline-runs.jsonl"
-NO_TRIAGE: Final = "no triage data yet"
+FAILURE_EVENTS_FILE: Final = "failure-events.jsonl"
 NO_MAINTENANCE: Final = "no maintenance data yet"
+OK: Final = "ok"
+INSUFFICIENT: Final = "insufficient data"
+EVIDENCE_UNAVAILABLE: Final = "evidence unavailable"
+EVIDENCE_STATES: Final = ("loaded", "empty", "unavailable")
+METRIC_PERIOD_DAYS: Final = 30
+FALSE_FAILURE_SUITES: Final = ("pr_smoke", "nightly")
+FALSE_FAILURE_TARGET_PERCENT: Final = 2
+PRIORITIES: Final = ("p1", "p2")
 PR_SMOKE: Final = "pr_smoke"
 PR_SMOKE_RED_MINUTES: Final = JOB_TIMEOUT_MINUTES[PR_SMOKE]
 TREND_LENGTH: Final = 20
@@ -273,8 +287,223 @@ def stability_metrics(history: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _labels(result: Mapping[str, Any]) -> tuple[dict[str, str], set[str]]:
+    named: dict[str, str] = {}
+    tags: set[str] = set()
+    for label in result.get("labels", []):
+        if not isinstance(label, dict) or not isinstance(label.get("value"), str):
+            continue
+        if label.get("name") == "tag":
+            tags.add(label["value"])
+        elif isinstance(label.get("name"), str):
+            named[label["name"]] = label["value"]
+    return named, tags
+
+
+def failure_events(
+    suite: str, results: Sequence[Mapping[str, Any]]
+) -> tuple[list[dict[str, Any]], int]:
+    """Failed results with a complete event identity and t0, and the count of those without.
+
+    t0 is `pipeline_finished_at` (end of the pytest invocation of the job attempt). A missing
+    attempt or identity is never guessed; such a failure is only counted as not pairable.
+    """
+    events: list[dict[str, Any]] = []
+    without_identity = 0
+    for result in results:
+        status = str(result.get("status"))
+        if status not in FAILED_STATUSES:
+            continue
+        named, tags = _labels(result)
+        params = _params(result)
+        attempt = params.get("run_attempt", "")
+        event = {
+            "run_id": params.get("run_id", ""),
+            "run_attempt": int(attempt) if attempt.isdigit() else None,
+            "job": named.get("job", ""),
+            "junit_id": named.get(JUNIT_ID_LABEL),
+            "suite": suite,
+            "t0": params.get("pipeline_finished_at") or None,
+            "status": status,
+            "priority": next((p for p in PRIORITIES if p in tags), None),
+        }
+        try:
+            event_key(event)
+            parse_iso(event["t0"])
+        except TriageError:
+            without_identity += 1
+            continue
+        events.append(event)
+    return events, without_identity
+
+
+def _stored_events(path: Path) -> list[dict[str, Any]]:
+    events = _read_jsonl(path)
+    for event in events:
+        try:
+            event_key(event)
+            parse_iso(event.get("t0"))
+        except TriageError as error:
+            raise MetricsError(f"{path.name}: {error}") from None
+    return events
+
+
+def upsert_failure_events(path: Path, events: Sequence[Mapping[str, Any]]) -> None:
+    """Replace events with the same key (a rerun of the same attempt) or append; sorted by t0."""
+    keys = {event_key(event) for event in events}
+    stored = [e for e in _stored_events(path) if event_key(e) not in keys]
+    stored += [dict(event) for event in events]
+    stored.sort(key=lambda e: (str(e["t0"]), event_key(e)))
+    _write_atomic(path, "".join(json.dumps(e, sort_keys=True) + "\n" for e in stored))
+
+
+def load_evidence(path: Path | None, state: str) -> list[dict[str, Any]] | None:
+    """Triage records, [] for empty evidence, None when the evidence is unavailable."""
+    if state not in EVIDENCE_STATES:
+        raise MetricsError(f"evidence state must be one of: {', '.join(EVIDENCE_STATES)}")
+    if state == "unavailable":
+        return None
+    if state == "empty":
+        return []
+    if path is None or not path.is_file():
+        print("dashboard metrics: evidence file is missing; treated as unavailable")
+        return None
+    try:
+        return [validate_record(record) for record in _read_jsonl(path)]
+    except TriageError, MetricsError:
+        print("dashboard metrics: evidence is invalid; treated as unavailable")
+        return None
+
+
+def executions_since(history: Iterable[Mapping[str, Any]], since: datetime) -> int:
+    cutoff = since.timestamp() * 1000
+    return sum(
+        len(entry["testResults"])
+        for entry in history
+        if isinstance(entry.get("testResults"), dict) and int(entry.get("timestamp", 0)) >= cutoff
+    )
+
+
+def _count(items: Iterable[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item] = counts.get(item, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def triage_metrics(
+    events: Sequence[Mapping[str, Any]],
+    records: Sequence[Mapping[str, Any]] | None,
+    executions: int,
+    now: datetime,
+) -> dict[str, Any]:
+    """The four R-EVID-04 metrics; zero and unknown are never mixed (6.3)."""
+    since = now - timedelta(days=METRIC_PERIOD_DAYS)
+    period = f"last {METRIC_PERIOD_DAYS} days ({_iso(since)} to {_iso(now)})"
+    all_suites = sorted(
+        {str(e["suite"]) for e in events} | {str(r["suite"]) for r in records or []}
+    )
+    scopes = {
+        "confirmed_false_failure_rate": {"period": period, "suites": list(FALSE_FAILURE_SUITES)},
+        "application_failures": {"period": period, "suites": all_suites},
+        "failure_analysis_time": {"period": period, "suites": all_suites},
+        "untriaged_failures_older_than_one_working_day": {
+            "period": "dashboard history retention",
+            "suites": all_suites,
+        },
+    }
+    if records is None:
+        metrics: dict[str, Any] = {
+            name: {**scope, "status": EVIDENCE_UNAVAILABLE} for name, scope in scopes.items()
+        }
+        return {**metrics, "evidence": {"state": "unavailable"}}
+
+    by_key = {event_key(event): event for event in events}
+    # A record counts when it pairs with a stored failure event, or as a backfill for an older
+    # failure whose identity was taken from the job log. Others are only an aggregate count.
+    counted = [r for r in records if event_key(r) in by_key or r["backfill"]]
+    unmatched = len(records) - len(counted)
+
+    def moment(record: Mapping[str, Any]) -> datetime:
+        return parse_iso(record["t0"] or record["decided_at"] or record["recorded_at"])
+
+    recent = [r for r in counted if since <= moment(r) <= now]
+
+    in_scope = [r for r in recent if r["suite"] in FALSE_FAILURE_SUITES]
+    assessed = [r for r in in_scope if r["false_signal"] != "unknown"]
+    confirmed = sum(r["false_signal"] == "confirmed" for r in assessed)
+    false_rate: dict[str, Any] = {
+        **scopes["confirmed_false_failure_rate"],
+        "target_percent_below": FALSE_FAILURE_TARGET_PERCENT,
+        "assessed": len(assessed),
+        "unknown": len(in_scope) - len(assessed),
+        "confirmed": confirmed,
+        "executions": executions,
+    }
+    if assessed and executions:
+        false_rate.update(status=OK, rate_percent=round(100 * confirmed / executions, 2))
+    else:
+        false_rate["status"] = INSUFFICIENT
+
+    application = [r for r in recent if r["category"] == "application"]
+    application_failures: dict[str, Any] = {
+        **scopes["application_failures"],
+        "status": OK if recent else INSUFFICIENT,
+        "classified": len(recent),
+        "application": len(application),
+        "by_priority": _count(
+            str((by_key.get(event_key(r)) or {}).get("priority") or "unknown") for r in application
+        ),
+        "by_suite": _count(str(r["suite"]) for r in application),
+    }
+
+    timed = [
+        (parse_iso(r["decided_at"]) - parse_iso(r["t0"])).total_seconds() / 60
+        for r in recent
+        if r["t0"] and r["decided_at"]
+    ]
+    analysis_time: dict[str, Any] = {
+        **scopes["failure_analysis_time"],
+        "status": OK if timed else INSUFFICIENT,
+        "with_time": len(timed),
+        "without_time": len(recent) - len(timed),
+    }
+    if timed:
+        analysis_time.update(
+            median_minutes=round(statistics.median(timed), 1), max_minutes=round(max(timed), 1)
+        )
+
+    recorded = {event_key(r) for r in records}
+    untriaged = [e for e in events if event_key(e) not in recorded]
+    late = [e for e in untriaged if triage_deadline(parse_iso(e["t0"])) < now]
+    late_failures = {
+        **scopes["untriaged_failures_older_than_one_working_day"],
+        "status": OK,
+        "late": len(late),
+        "late_by_suite": _count(str(e["suite"]) for e in late),
+        "within_deadline": len(untriaged) - len(late),
+        "failure_events": len(events),
+        "triaged": len(events) - len(untriaged),
+    }
+    return {
+        "confirmed_false_failure_rate": false_rate,
+        "application_failures": application_failures,
+        "failure_analysis_time": analysis_time,
+        "untriaged_failures_older_than_one_working_day": late_failures,
+        "evidence": {
+            "state": "loaded" if records else "empty",
+            "records": len(records),
+            "unmatched_records": unmatched,
+        },
+    }
+
+
 def build_metrics(
-    site: Path, current: Mapping[str, Sequence[Mapping[str, Any]]], now: datetime
+    site: Path,
+    current: Mapping[str, Sequence[Mapping[str, Any]]],
+    now: datetime,
+    records: Sequence[Mapping[str, Any]] | None = None,
+    without_identity: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     history_root = site / HISTORY_DIR
     suites = (
@@ -282,27 +511,35 @@ def build_metrics(
         if history_root.is_dir()
         else []
     )
-    stability = {
-        suite: stability_metrics(_read_jsonl(history_root / suite / HISTORY_FILE))
-        for suite in suites
-    }
+    histories = {suite: _read_jsonl(history_root / suite / HISTORY_FILE) for suite in suites}
+    stability = {suite: stability_metrics(history) for suite, history in histories.items()}
     awaiting = {
         suite: sum(str(r.get("status")) in FAILED_STATUSES for r in results)
         for suite, results in current.items()
     }
+    events = [
+        event
+        for suite in suites
+        for event in _stored_events(history_root / suite / FAILURE_EVENTS_FILE)
+    ]
+    since = now - timedelta(days=METRIC_PERIOD_DAYS)
+    executions = sum(
+        executions_since(histories.get(suite, []), since) for suite in FALSE_FAILURE_SUITES
+    )
+    triage = triage_metrics(events, records, executions, now)
+    late = triage.pop("untriaged_failures_older_than_one_working_day")
     return {
         "generated_at": _iso(now),
         "pr_smoke_feedback_time": feedback_time(
             _read_jsonl(history_root / PR_SMOKE / PIPELINE_RUNS_FILE)
         ),
         "test_stability": stability,
-        "confirmed_false_failure_rate": NO_TRIAGE,
-        "regressions_found": NO_TRIAGE,
-        "failure_analysis_time": NO_TRIAGE,
+        **triage,
         "maintenance": NO_MAINTENANCE,
         "triage_completeness": {
             "failed_tests_awaiting_analysis_in_this_run": awaiting,
-            "untriaged_failures_older_than_one_working_day": NO_TRIAGE,
+            "failed_tests_without_event_identity_in_this_run": dict(without_identity or {}),
+            "untriaged_failures_older_than_one_working_day": late,
         },
     }
 
@@ -384,9 +621,9 @@ def render_metrics_html(metrics: Mapping[str, Any]) -> str:
 
     parts.append("<h2>Test stability</h2>")
     parts.append(
-        f'<p>Confirmed false-failure rate (target below 2% per month): <span class="na">'
-        f"{_e(metrics['confirmed_false_failure_rate'])}</span>. Status and retries per stable test "
-        "ID (with the readable test name) come from the Allure history of each suite.</p>"
+        "<p>Status and retries per stable test ID (with the readable test name) come from the "
+        "Allure history of each suite. The confirmed false-failure rate is in the triage section "
+        "below.</p>"
     )
     stability = metrics["test_stability"]
     if not stability:
@@ -427,26 +664,89 @@ def render_metrics_html(metrics: Mapping[str, Any]) -> str:
 
     completeness = metrics["triage_completeness"]
     awaiting = completeness["failed_tests_awaiting_analysis_in_this_run"]
+    without_identity = completeness["failed_tests_without_event_identity_in_this_run"]
+    missing = ", ".join(f"{k}: {v}" for k, v in sorted(without_identity.items()) if v)
+    evidence = metrics["evidence"]
     parts.append("<h2>Triage and maintenance</h2>")
+    evidence_text = f"Triage evidence: {evidence['state']}"
+    if evidence["state"] != "unavailable":
+        evidence_text += (
+            f" ({evidence['records']} records, {evidence['unmatched_records']} without a stored "
+            "failure event)"
+        )
+    parts.append(
+        f"<p>{_e(evidence_text)}. Each metric counts only what its own records support; "
+        '"insufficient data" is not zero. The triage deadline is 23:59:59 Europe/Prague on the '
+        "next working day (Mon-Fri, public holidays not considered) after the end of the test "
+        "run.</p>"
+    )
     parts.append(
         _table(
-            ["Metric", "Value"],
+            ["Metric", "Value", "Coverage", "Period and suites"],
             [
-                ["Regressions found", metrics["regressions_found"]],
-                ["Failure-analysis time", metrics["failure_analysis_time"]],
-                ["Maintenance", metrics["maintenance"]],
-                [
+                _metric_row(
+                    "Confirmed false-failure rate", metrics["confirmed_false_failure_rate"]
+                ),
+                _metric_row(
+                    "Failures attributed to the application", metrics["application_failures"]
+                ),
+                _metric_row("Time to first triage", metrics["failure_analysis_time"]),
+                _metric_row(
                     "Untriaged failures older than one working day",
                     completeness["untriaged_failures_older_than_one_working_day"],
-                ],
+                ),
                 [
                     "Failed tests awaiting analysis in this run",
                     ", ".join(f"{k}: {v}" for k, v in sorted(awaiting.items())) or "none published",
+                    f"without event identity: {missing}" if missing else "-",
+                    "this publication",
                 ],
+                ["Maintenance", metrics["maintenance"], "-", "-"],
             ],
         )
     )
     return _page("PrestaShop test metrics", "\n".join(parts))
+
+
+def _pairs(counts: Mapping[str, int]) -> str:
+    return ", ".join(f"{k}: {v}" for k, v in counts.items()) or "none"
+
+
+def _metric_row(title: str, metric: Mapping[str, Any]) -> list[str]:
+    scope = f"{metric['period']}; suites: {', '.join(metric['suites']) or 'none'}"
+    status = metric["status"]
+    if status == EVIDENCE_UNAVAILABLE:
+        return [title, status, "-", scope]
+    if "rate_percent" in metric or "assessed" in metric:
+        value = (
+            f"{metric['rate_percent']}% ({metric['confirmed']} confirmed of "
+            f"{metric['executions']} executions; target below {metric['target_percent_below']}%)"
+            if status == OK
+            else status
+        )
+        coverage = f"{metric['assessed']} assessed, {metric['unknown']} unknown"
+    elif "classified" in metric:
+        value = (
+            f"{metric['application']} of {metric['classified']} classified "
+            f"(by priority: {_pairs(metric['by_priority'])})"
+            if status == OK
+            else status
+        )
+        coverage = f"{metric['classified']} classified"
+    elif "with_time" in metric:
+        value = (
+            f"median {metric['median_minutes']} min, max {metric['max_minutes']} min"
+            if status == OK
+            else status
+        )
+        coverage = f"{metric['with_time']} with times, {metric['without_time']} without"
+    else:
+        value = f"{metric['late']} ({_pairs(metric['late_by_suite'])})"
+        coverage = (
+            f"{metric['failure_events']} failure events, {metric['triaged']} triaged, "
+            f"{metric['within_deadline']} within the deadline"
+        )
+    return [title, value, coverage, scope]
 
 
 def render_index_html(site: Path) -> str:
@@ -466,14 +766,26 @@ def render_index_html(site: Path) -> str:
     return _page("PrestaShop test dashboard", body)
 
 
-def build(site: Path, input_dir: Path, run_attempt: str | None, now: datetime) -> dict[str, Any]:
+def build(
+    site: Path,
+    input_dir: Path,
+    run_attempt: str | None,
+    now: datetime,
+    evidence: Path | None = None,
+    evidence_state: str = "unavailable",
+) -> dict[str, Any]:
+    records = load_evidence(evidence, evidence_state)
     current = load_suite_results(input_dir)
+    without_identity: dict[str, int] = {}
     for suite, results in current.items():
         upsert_pipeline_record(
             site / HISTORY_DIR / suite / PIPELINE_RUNS_FILE,
             pipeline_record(suite, results, run_attempt),
         )
-    metrics = build_metrics(site, current, now)
+        events, without_identity[suite] = failure_events(suite, results)
+        if events:
+            upsert_failure_events(site / HISTORY_DIR / suite / FAILURE_EVENTS_FILE, events)
+    metrics = build_metrics(site, current, now, records, without_identity)
     _write_atomic(site / METRICS_JSON, json.dumps(metrics, indent=2, sort_keys=True) + "\n")
     _write_atomic(site / METRICS_HTML, render_metrics_html(metrics))
     _write_atomic(site / INDEX_HTML, render_index_html(site))
@@ -485,14 +797,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT"))
+    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--evidence-state", choices=EVIDENCE_STATES, default="unavailable")
     args = parser.parse_args(argv)
     try:
-        metrics = build(args.site, args.input, args.run_attempt, datetime.now(UTC))
+        metrics = build(
+            args.site,
+            args.input,
+            args.run_attempt,
+            datetime.now(UTC),
+            args.evidence,
+            args.evidence_state,
+        )
     except MetricsError as error:
         print(f"dashboard metrics failed: {error}", file=sys.stderr)
         return 1
     suites = ", ".join(metrics["test_stability"]) or "none"
-    print(f"wrote {METRICS_JSON}, {METRICS_HTML} and {INDEX_HTML} (history suites: {suites})")
+    print(
+        f"wrote {METRICS_JSON}, {METRICS_HTML} and {INDEX_HTML} (history suites: {suites}; "
+        f"triage evidence: {metrics['evidence']['state']})"
+    )
     return 0
 
 

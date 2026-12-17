@@ -11,6 +11,7 @@ from support.run_metadata import (
     MetadataLeakError,
     build_run_metadata,
     ci_run_url,
+    event_identity,
     render_summary,
     retry_classification,
     write_run_metadata,
@@ -60,6 +61,15 @@ def test_local_run_has_no_ci_link() -> None:
 def test_retry_classification_is_allowlisted() -> None:
     assert retry_classification({"RETRY_CLASSIFICATION": "not_eligible"}) == "not_eligible"
     assert retry_classification({"RETRY_CLASSIFICATION": "x@y.cz"}) == "none"
+
+
+def test_event_identity_is_recorded_and_never_guessed() -> None:
+    data = _build({"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "2", "GITHUB_JOB": "nightly-ui"})
+    assert (data["run_id"], data["run_attempt"], data["job"]) == ("42", 2, "nightly-ui")
+    local = _build({})
+    assert (local["run_id"], local["run_attempt"], local["job"]) == (None, None, None)
+    odd = event_identity({"GITHUB_RUN_ID": "4x", "GITHUB_RUN_ATTEMPT": "0", "GITHUB_JOB": "a b"})
+    assert odd == {"run_id": None, "run_attempt": None, "job": None}
 
 
 def test_secrets_in_environment_are_not_copied() -> None:
