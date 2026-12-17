@@ -419,8 +419,10 @@ def test_application_and_confirmed_false_signals_are_counted(tmp_path: Path) -> 
     assert metrics["failure_analysis_time"]["without_time"] == 1
 
 
-def test_unmatched_records_are_only_an_aggregate(tmp_path: Path) -> None:
-    evidence = _evidence(tmp_path, _record(run_id="999"), _record(run_id="998", backfill=True))
+def test_unmatched_records_are_only_an_aggregate_but_backfill_counts(tmp_path: Path) -> None:
+    evidence = _evidence(
+        tmp_path, _record(run_id="999"), _record(run_id="998", backfill=True, t0=None)
+    )
 
     metrics = _publish(
         tmp_path, [], NOW + timedelta(days=1), evidence=evidence, evidence_state="loaded"
@@ -428,6 +430,10 @@ def test_unmatched_records_are_only_an_aggregate(tmp_path: Path) -> None:
 
     assert metrics["evidence"]["unmatched_records"] == 1
     assert metrics["application_failures"]["classified"] == 1
+    assert metrics["failure_analysis_time"]["with_time"] == 0
+    assert metrics["failure_analysis_time"]["without_time"] == 1
+    late = metrics["triage_completeness"]["untriaged_failures_older_than_one_working_day"]
+    assert late["failure_events"] == 0
 
 
 def test_invalid_evidence_is_treated_as_unavailable(tmp_path: Path) -> None:
