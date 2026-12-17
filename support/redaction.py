@@ -158,3 +158,11 @@ def redact_text(text: str, secrets: Iterable[str] | None = None) -> str:
 def find_leaks(text: str, secrets: Iterable[str] | None = None) -> list[str]:
     """Names of the leak kinds still present in `text`; empty means clean."""
     return [name for name, stage in _STAGES if stage(text, secrets) != text]
+
+
+_UNSAFE_IDENTIFIER = re.compile(r"://|[?@]|\d{4,}|\d{3} \d{2}")
+
+
+def unsafe_identifier(text: str, secrets: Iterable[str] | None = None) -> bool:
+    """True when a test id could carry a URL, email, postcode, number, or known leak (R-ART-06)."""
+    return bool(_UNSAFE_IDENTIFIER.search(text) or find_leaks(text, secrets))

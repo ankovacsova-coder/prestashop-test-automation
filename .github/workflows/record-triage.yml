@@ -1,0 +1,187 @@
+name: record-triage
+
+# First triage of a CI failure (R-EVID-01, R-EVID-03, R-EVID-04). `list` shows the failure
+# events of one run attempt; `record` appends one allowlisted decision to triage-records.jsonl on
+# the `evidence` branch, which publish-dashboard reads for the triage metrics (6.3).
+# Inputs reach the scripts only through env variables, never through ${{ }} inside `run`.
+# Manual trigger only; never add pull_request_target (4.7).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: list = show failure events of one run attempt; record = store one decision
+        type: choice
+        required: true
+        default: list
+        options: [list, record]
+      run_id:
+        description: Run id of the tests workflow (from the job summary)
+        type: string
+        required: true
+      run_attempt:
+        description: Run attempt (from the job summary; required for record)
+        type: string
+        required: false
+        default: ''
+      job:
+        description: record only - test job of the failure
+        type: choice
+        required: false
+        default: nightly-ui
+        options:
+          - pr_smoke
+          - nightly-api
+          - nightly-ui
+          - quarantine
+          - pre_submission-critical
+          - order_confirmation
+          - scheduled_registration
+      junit_id:
+        description: record only - failed test as JUnit classname::name (from list)
+        type: string
+        required: false
+        default: ''
+      category:
+        description: record only - cause category
+        type: choice
+        required: false
+        default: application
+        options: [application, test, data, environment, infrastructure]
+      flaky_state:
+        description: record only - flakiness
+        type: choice
+        required: false
+        default: unknown
+        options: [flaky, not_flaky, unknown]
+      false_signal:
+        description: record only - confirmed false failure?
+        type: choice
+        required: false
+        default: unknown
+        options: [confirmed, not_false, unknown]
+      decided_at:
+        description: record only - time of the first decision, YYYY-MM-DDTHH:MM:SSZ (empty = unknown)
+        type: string
+        required: false
+        default: ''
+      backfill:
+        description: record only - recorded later for an older failure
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+jobs:
+  list:
+    if: ${{ inputs.mode == 'list' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e .
+      - name: List failure events
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m scripts.record_triage list --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT"
+
+  record:
+    if: ${{ inputs.mode == 'record' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    # One writer to the evidence branch at a time; a queued record is never cancelled.
+    concurrency:
+      group: evidence
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version-file: pyproject.toml
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e .
+      - name: Restore evidence branch
+        # Public repository: the read needs no token. The first record creates the branch.
+        id: restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          lease="$(git ls-remote --heads "$remote" evidence | cut -f1)"
+          echo "lease=${lease}" >> "$GITHUB_OUTPUT"
+          git init -q -b evidence evidence-site
+          if [ -n "$lease" ]; then
+            git -C evidence-site fetch -q --depth 1 "$remote" refs/heads/evidence
+            test "$(git -C evidence-site rev-parse FETCH_HEAD)" = "$lease"
+            git -C evidence-site checkout -q -B evidence FETCH_HEAD
+          else
+            echo "::notice title=Triage::evidence branch does not exist yet; it is created by this run"
+          fi
+      - name: Record triage
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+          TRIAGE_JOB: ${{ inputs.job }}
+          JUNIT_ID: ${{ inputs.junit_id }}
+          CATEGORY: ${{ inputs.category }}
+          FLAKY_STATE: ${{ inputs.flaky_state }}
+          FALSE_SIGNAL: ${{ inputs.false_signal }}
+          DECIDED_AT: ${{ inputs.decided_at }}
+          BACKFILL: ${{ inputs.backfill }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          backfill=()
+          if [ "$BACKFILL" = "true" ]; then
+            backfill=(--backfill)
+          fi
+          python -m scripts.record_triage record --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" \
+            --job "$TRIAGE_JOB" --junit-id "$JUNIT_ID" --category "$CATEGORY" \
+            --flaky-state "$FLAKY_STATE" --false-signal "$FALSE_SIGNAL" \
+            --decided-at "$DECIDED_AT" "${backfill[@]}" \
+            --evidence evidence-site/triage-records.jsonl
+      - name: Commit evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C evidence-site add triage-records.jsonl
+          git -C evidence-site -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "triage: ${GITHUB_WORKFLOW} run ${GITHUB_RUN_ID}"
+      - name: Push evidence
+        # The lease rejects the push when the branch changed since the restore; the job then
+        # fails visibly and the record is entered again.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LEASE: ${{ steps.restore.outputs.lease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C evidence-site push -q --force-with-lease="evidence:${LEASE}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            HEAD:refs/heads/evidence

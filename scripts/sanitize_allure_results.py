@@ -20,7 +20,8 @@ from typing import Any, Final
 
 from config.environments import TRAINING
 from config.settings import ALLURE_DASHBOARD_DIR, ALLURE_RESULTS_DIR, RUN_METADATA_FILE
-from support.redaction import find_leaks, redact_text, strip_query
+from support.redaction import find_leaks, redact_text, strip_query, unsafe_identifier
+from support.run_metadata import JUNIT_ID_LABEL
 
 AREA_TAGS: Final = frozenset(
     {
@@ -46,6 +47,8 @@ _METADATA_FIELDS: Final = {
     "pipeline_finished_at": ("pipeline_finished_at", "finished_at"),
     "pipeline_duration_seconds": ("pipeline_duration_seconds", "duration_seconds"),
     "trigger": ("trigger",),
+    "run_id": ("run_id",),
+    "run_attempt": ("run_attempt",),
 }
 
 
@@ -98,6 +101,21 @@ def _tags(raw: dict[str, Any], source: str) -> list[str]:
     )
 
 
+def _junit_id(raw: dict[str, Any], source: str) -> str | None:
+    """The single `junit_id` label (R-EVID-03); None for results written before it existed."""
+    values = {
+        label.get("value")
+        for label in raw.get("labels", [])
+        if isinstance(label, dict) and label.get("name") == JUNIT_ID_LABEL
+    }
+    if not values:
+        return None
+    value = values.pop()
+    if values or not isinstance(value, str) or "::" not in value or unsafe_identifier(value):
+        raise SanitizationError(f"{source}: {JUNIT_ID_LABEL} label is invalid")
+    return value
+
+
 def sanitize_result(
     raw: Any, metadata: dict[str, Any], job: str, retries: int, source: str
 ) -> dict[str, Any]:
@@ -126,6 +144,9 @@ def sanitize_result(
     browser = metadata.get("browser")
     if isinstance(browser, str) and browser:
         labels.append({"name": "browser", "value": browser})
+    identity = _junit_id(raw, source)
+    if identity:
+        labels.append({"name": JUNIT_ID_LABEL, "value": identity})
 
     params: dict[str, Any] = {
         "duration_ms": stop - start,

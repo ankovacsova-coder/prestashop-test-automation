@@ -1,7 +1,8 @@
 """Drop dashboard history older than the suite's retention (R-REP-01, R-REP-03, 6.2).
 
 Prunes `dashboard-history/<suite>/history.jsonl` (Allure Report 3 history, `timestamp` in ms) and
-`dashboard-history/<suite>/pipeline-runs.jsonl` (`pipeline_finished_at`, ISO 8601 UTC). The
+`dashboard-history/<suite>/pipeline-runs.jsonl` (`pipeline_finished_at`, ISO 8601 UTC) and
+`dashboard-history/<suite>/failure-events.jsonl` (`t0`, ISO 8601 UTC). The
 retention comes only from `config.reporting_policy`; a suite without dashboard history
 (`diagnostic`) is refused. A malformed line fails the run and leaves the files unchanged.
 
@@ -22,6 +23,7 @@ from config.reporting_policy import get_policy
 
 HISTORY_FILE: Final = "history.jsonl"
 PIPELINE_RUNS_FILE: Final = "pipeline-runs.jsonl"
+FAILURE_EVENTS_FILE: Final = "failure-events.jsonl"
 DEFAULT_HISTORY_DIR: Final = Path("site") / "dashboard-history"
 
 
@@ -36,14 +38,21 @@ def _history_time(record: dict[str, Any]) -> datetime:
     return datetime.fromtimestamp(timestamp / 1000, tz=UTC)
 
 
-def _pipeline_time(record: dict[str, Any]) -> datetime:
-    value = record.get("pipeline_finished_at")
-    if not isinstance(value, str):
-        raise ValueError("pipeline_finished_at is missing")
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError("pipeline_finished_at has no time zone")
-    return parsed
+def _iso_field(field: str) -> Callable[[dict[str, Any]], datetime]:
+    def record_time(record: dict[str, Any]) -> datetime:
+        value = record.get(field)
+        if not isinstance(value, str):
+            raise ValueError(f"{field} is missing")
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError(f"{field} has no time zone")
+        return parsed
+
+    return record_time
+
+
+_pipeline_time = _iso_field("pipeline_finished_at")
+_event_time = _iso_field("t0")
 
 
 def prune_file(
@@ -85,6 +94,7 @@ def prune(suite: str, history_dir: Path, now: datetime) -> dict[str, int]:
     return {
         HISTORY_FILE: prune_file(directory / HISTORY_FILE, cutoff, _history_time),
         PIPELINE_RUNS_FILE: prune_file(directory / PIPELINE_RUNS_FILE, cutoff, _pipeline_time),
+        FAILURE_EVENTS_FILE: prune_file(directory / FAILURE_EVENTS_FILE, cutoff, _event_time),
     }
 
 

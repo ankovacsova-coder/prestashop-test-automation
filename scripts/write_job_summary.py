@@ -1,7 +1,9 @@
 """Job summary: failed test names, retry notice, artifacts link, triage reminder (5.6, R-EVID-01).
 
 Complements the run-metadata table that the pytest plugin already writes. Only test names from
-JUnit XML are listed (never messages or output), redacted and escaped for Markdown. The summary of
+JUnit XML are listed (never messages or output), redacted and escaped for Markdown, and only when
+`LEAK_GATE_OUTCOME` is `success`; otherwise just their count is shown. The same text is echoed to
+the job log as a backup. The summary of
 a public repository is public (R-ART-09). For `scheduled_registration` and for the
 `order_confirmation` job the summary contains only the run_id and a safe statement about the
 account or order state (R-STATE-05).
@@ -25,7 +27,7 @@ from config.settings import (
     TEST_RESULTS_DIR,
 )
 from support.redaction import redact_text
-from support.run_metadata import ci_run_url
+from support.run_metadata import ci_run_url, event_identity
 
 MAX_LISTED: Final = 50
 
@@ -94,9 +96,11 @@ def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = No
     if suite == REGISTRATION_SUITE:
         return _registration_summary(metadata, bool(names), run_id)
     lines: list[str] = []
-    withheld = environ.get("LEAK_GATE_OUTCOME", "success") != "success"
+    gate = environ.get("LEAK_GATE_OUTCOME", "")
+    withheld = gate != "success"
+    gate_state = "leak gate failed" if gate == "failure" else "leak gate did not succeed"
     artifacts_line = (
-        "Artifacts withheld: leak gate failed"
+        f"Artifacts withheld: {gate_state}"
         if withheld
         else f"Artifacts of this run: {run_url}#artifacts"
     )
@@ -114,7 +118,10 @@ def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = No
     failed = bool(names) or metadata.get("outcome") not in (None, "passed", "no_tests_collected")
     if failed:
         lines += ["### Failed tests", ""]
-        if names:
+        if names and withheld:
+            # R-ART-06: ids are shown only after the leak gate has passed on the same outputs.
+            lines.append(f"{len(names)} failed test(s); test ids withheld: {gate_state}.")
+        elif names:
             shown = [f"- `{_escape(redact_text(name))}`" for name in names[:MAX_LISTED]]
             lines += shown
             if len(names) > MAX_LISTED:
@@ -126,9 +133,12 @@ def render(results_dir: Path, environ: Mapping[str, str], suite: str | None = No
         if run_url or withheld:
             lines.append(artifacts_line)
         if run_id.isdigit():
+            identity = event_identity(environ)
+            attempt = identity["run_attempt"] or "unknown"
+            job = _escape(identity["job"] or "unknown")
             lines.append(
-                f"Record the first triage (R-EVID-01) with the `record-triage` workflow using "
-                f"run_id `{run_id}`."
+                f"Record the first triage (R-EVID-01) with the `record-triage` workflow: "
+                f"run_id `{run_id}`, run_attempt `{attempt}`, job `{job}`."
             )
         lines.append("")
     elif run_url or withheld:
@@ -146,8 +156,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if target:
         with Path(target).open("a", encoding="utf-8") as handle:
             handle.write(text)
-    else:
-        sys.stdout.write(text)
+    # Log backup of the same guarded text, in case the step summary is unavailable.
+    sys.stdout.write(text)
     return 0
 
 

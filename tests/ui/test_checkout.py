@@ -138,7 +138,11 @@ def test_address_form_flags_missing_required_fields(guest_checkout: GuestCheckou
 
 
 @pytest.mark.p2
-@pytest.mark.parametrize("postcode", ADDRESS_RULES["CZ"].rejected_postcode_examples)
+@pytest.mark.parametrize(
+    "postcode",
+    ADDRESS_RULES["CZ"].rejected_postcode_examples,
+    ids=[f"example-{i}" for i in range(1, len(ADDRESS_RULES["CZ"].rejected_postcode_examples) + 1)],
+)
 def test_address_with_postcode_in_wrong_format_for_country_is_rejected(
     postcode: str, guest_checkout: GuestCheckoutStarter
 ) -> None:

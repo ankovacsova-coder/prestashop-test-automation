@@ -8,6 +8,7 @@ import pytest
 
 from config.reporting_policy import get_policy
 from scripts.prune_allure_history import (
+    FAILURE_EVENTS_FILE,
     HISTORY_FILE,
     PIPELINE_RUNS_FILE,
     PruneError,
@@ -51,16 +52,25 @@ def test_old_records_are_removed_and_recent_ones_kept(tmp_path: Path) -> None:
             {"ci_run": "new", "pipeline_finished_at": _iso(recent)},
         ],
     )
+    _write(
+        suite_dir / FAILURE_EVENTS_FILE,
+        [{"junit_id": "old", "t0": _iso(old)}, {"junit_id": "new", "t0": _iso(recent)}],
+    )
 
     removed = prune("nightly", tmp_path, NOW)
 
-    assert removed == {HISTORY_FILE: 1, PIPELINE_RUNS_FILE: 1}
+    assert removed == {HISTORY_FILE: 1, PIPELINE_RUNS_FILE: 1, FAILURE_EVENTS_FILE: 1}
     assert [r["uuid"] for r in _lines(suite_dir / HISTORY_FILE)] == ["new"]
     assert [r["ci_run"] for r in _lines(suite_dir / PIPELINE_RUNS_FILE)] == ["new"]
+    assert [r["junit_id"] for r in _lines(suite_dir / FAILURE_EVENTS_FILE)] == ["new"]
 
 
 def test_missing_files_are_not_an_error(tmp_path: Path) -> None:
-    assert prune("pr_smoke", tmp_path, NOW) == {HISTORY_FILE: 0, PIPELINE_RUNS_FILE: 0}
+    assert prune("pr_smoke", tmp_path, NOW) == {
+        HISTORY_FILE: 0,
+        PIPELINE_RUNS_FILE: 0,
+        FAILURE_EVENTS_FILE: 0,
+    }
 
 
 def test_diagnostic_suite_is_refused(tmp_path: Path) -> None:

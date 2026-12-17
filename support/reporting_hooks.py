@@ -23,14 +23,22 @@ from config.settings import (
     TEST_RESULTS_DIR,
 )
 from support.artifact_policy import current_suite, purge_forbidden_artifacts
-from support.redaction import find_leaks, known_secret_values, redact_text, strip_query
+from support.redaction import (
+    find_leaks,
+    known_secret_values,
+    redact_text,
+    strip_query,
+    unsafe_identifier,
+)
 from support.results_redaction import redact_allure_results
 from support.run_metadata import (
+    JUNIT_ID_LABEL,
     MetadataLeakError,
     build_run_metadata,
     render_summary,
     write_run_metadata,
 )
+from support.triage import junit_id
 
 REPORTS_KEY: Final = pytest.StashKey[dict[str, pytest.TestReport]]()
 SNAPSHOT_KEY: Final = pytest.StashKey[dict[str, str]]()
@@ -40,6 +48,39 @@ _STARTED_KEY: Final = pytest.StashKey[datetime]()
 # Only these keys may reach the pytest-html Environment table and the console header.
 ALLOWED_METADATA_KEYS: Final = ("Python", "Platform", "Packages", "Plugins")
 _SHA: Final = re.compile(r"^[0-9a-f]{40}$")
+# R-EVID-03: the test identity shared by JUnit XML, the job summary, Allure, and triage records.
+# R-ART-06: the live pytest log is not covered by the leak gate, so test ids must be safe up front.
+_STORE_TEST_PATHS: Final = ("tests/ui/", "tests/api/")
+
+
+def unsafe_parameter_id(item: pytest.Item) -> bool:
+    """E-shop tests only; unit tests use synthetic look-alike values and never reach the store."""
+    callspec = getattr(item, "callspec", None)
+    if callspec is None or not item.nodeid.startswith(_STORE_TEST_PATHS):
+        return False
+    value = str(callspec.id)
+    return unsafe_identifier(value)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(
+    session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    prefix = getattr(config.option, "junitprefix", None)
+    with_allure = config.pluginmanager.hasplugin("allure_pytest")
+    unsafe: set[str] = set()
+    for item in items:
+        if unsafe_parameter_id(item):
+            unsafe.add(item.nodeid.partition("[")[0])
+        if with_allure:
+            label = junit_id(item.nodeid, prefix)
+            item.add_marker(pytest.mark.allure_label(label, label_type=JUNIT_ID_LABEL))
+    if unsafe:
+        pytest.exit(
+            "R-ART-06: parametrized test ids may contain sensitive values; give these tests safe "
+            "`ids=` aliases: " + ", ".join(sorted(unsafe)),
+            returncode=pytest.ExitCode.USAGE_ERROR,
+        )
 
 
 def _redact_tuple(value: tuple[Any, ...]) -> tuple[Any, ...]:

@@ -15,10 +15,13 @@ from support.redaction import find_leaks, redact_text, strip_query
 
 RETRY_CLASSIFICATIONS: Final = frozenset({"none", "retry_eligible_infrastructure", "not_eligible"})
 RETRY_CLASSIFICATION_VAR: Final = "RETRY_CLASSIFICATION"
+# R-EVID-03: Allure label with the JUnit `classname::name`, the test part of the event key.
+JUNIT_ID_LABEL: Final = "junit_id"
 TRIGGER_VAR: Final = "GITHUB_EVENT_NAME"
 # Written by the first step of every CI test job (`date -u`); runner queue time is not included.
 PIPELINE_STARTED_AT_VAR: Final = "PIPELINE_STARTED_AT"
 _ISO_UTC: Final = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_JOB: Final = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _OUTCOMES: Final = {
     0: "passed",
     1: "failed",
@@ -70,6 +73,21 @@ def retry_classification(environ: Mapping[str, str]) -> str:
     return value if value in RETRY_CLASSIFICATIONS else "none"
 
 
+def event_identity(environ: Mapping[str, str]) -> dict[str, Any]:
+    """R-EVID-03: run_id, run_attempt, and job of the CI job attempt; None when unknown.
+
+    A missing attempt is never defaulted to 1, so a rerun cannot be mistaken for the first attempt.
+    """
+    run_id = environ.get("GITHUB_RUN_ID", "").strip()
+    attempt = environ.get("GITHUB_RUN_ATTEMPT", "").strip()
+    job = environ.get("GITHUB_JOB", "").strip()
+    return {
+        "run_id": run_id if run_id.isdigit() else None,
+        "run_attempt": int(attempt) if attempt.isdigit() and int(attempt) > 0 else None,
+        "job": job if _JOB.fullmatch(job) else None,
+    }
+
+
 def build_run_metadata(
     *,
     started_at: datetime,
@@ -106,6 +124,7 @@ def build_run_metadata(
         "test_sha": test_sha,
         "test_ref": redact_text(test_ref) if test_ref else None,
         "retry_classification": retry_classification(environ),
+        **event_identity(environ),
     }
 
 
