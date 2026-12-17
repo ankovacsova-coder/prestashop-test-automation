@@ -1,6 +1,8 @@
 """Dashboard metrics: feedback time, stability, triage metrics (6.3, R-EVID-04)."""
 
+import hashlib
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -58,12 +60,15 @@ def _write_input(root: Path, suite: str, results: list[dict[str, Any]]) -> Path:
     return root / "dashboard-input"
 
 
-def _history_entry(timestamp: int, statuses: dict[str, str], retries: int = 0) -> dict[str, Any]:
+def _history_entry(
+    timestamp: int, statuses: dict[str, str], retries: int = 0, ids: dict[str, str] | None = None
+) -> dict[str, Any]:
     return {
         "uuid": f"run-{timestamp}",
         "timestamp": timestamp,
         "testResults": {
             f"{test_id}.d41d8cd98f00b204e9800998ecf8427e": {
+                "id": (ids or {}).get(test_id, f"item-{test_id}"),
                 "name": f"test_{test_id}",
                 "status": status,
                 "retries": [{"status": "failed"}] * retries,
@@ -260,8 +265,10 @@ def _failure(
     attempt: str = "1",
     status: str = "failed",
     priority: str = "p1",
+    uuid: str = "f00-0",
 ) -> dict[str, Any]:
     result = _result(status, finish=T0)
+    result["uuid"] = uuid
     result["parameters"] += [
         {"name": "run_id", "value": "555", "excluded": True},
         {"name": "run_attempt", "value": attempt, "excluded": True},
@@ -308,16 +315,26 @@ def _publish(
     return build(tmp_path / "site", input_dir, "1", now, **evidence)
 
 
-def _generate_history(tmp_path: Path, moment: datetime, executions: int = 50) -> str:
-    """Stand-in for `allure generate`: append one nightly history entry; returns its uuid."""
+def _generate_history(
+    tmp_path: Path, moment: datetime, executions: int = 50, failed: Sequence[str] = ("f00-0",)
+) -> str:
+    """Stand-in for `allure generate`: append one nightly history entry; returns its uuid.
+
+    `failed` are result uuids whose executions failed; Allure stores them as md5(uuid).
+    """
     folder = tmp_path / "site" / "dashboard-history" / "nightly"
     folder.mkdir(parents=True, exist_ok=True)
-    entry = _history_entry(
-        int(moment.timestamp() * 1000), {str(i): "passed" for i in range(executions)}
-    )
+    statuses = {str(i): "passed" for i in range(executions - len(failed))}
+    statuses |= {f"failed-{i}": "failed" for i in range(len(failed))}
+    ids = {f"failed-{i}": _md5(uuid) for i, uuid in enumerate(failed)}
+    entry = _history_entry(int(moment.timestamp() * 1000), statuses, ids=ids)
     with (folder / "history.jsonl").open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
     return str(entry["uuid"])
+
+
+def _md5(value: str) -> str:
+    return hashlib.md5(value.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def test_failure_events_keep_identity_and_never_guess_the_attempt() -> None:
@@ -329,6 +346,7 @@ def test_failure_events_keep_identity_and_never_guess_the_attempt() -> None:
     assert without == 2
     assert events == [
         {
+            "result_id": _md5("f00-0"),
             "run_id": "555",
             "run_attempt": 1,
             "job": "nightly-ui",
@@ -397,7 +415,7 @@ def test_two_publications_pair_a_failure_with_its_later_triage_record(tmp_path: 
 
 
 def test_application_and_confirmed_false_signals_are_counted(tmp_path: Path) -> None:
-    _generate_history(tmp_path, NOW)
+    _generate_history(tmp_path, NOW, failed=("f00-0", "f01-1"))
     second = "tests.ui.test_cart::test_remove[chromium]"
     evidence = _evidence(
         tmp_path,
@@ -407,7 +425,7 @@ def test_application_and_confirmed_false_signals_are_counted(tmp_path: Path) -> 
 
     metrics = _publish(
         tmp_path,
-        [_failure(), _failure(junit_id=second, priority="p2")],
+        [_failure(), _failure(junit_id=second, priority="p2", uuid="f01-1")],
         NOW + timedelta(days=1),
         evidence=evidence,
         evidence_state="loaded",
@@ -512,6 +530,49 @@ def test_failure_counts_only_while_its_execution_is_in_the_denominator(tmp_path:
         0,
         0,
     )
+
+
+@pytest.mark.parametrize(
+    "failed", [(), ("other-0",)], ids=["only-passed-executions", "other-failed-execution"]
+)
+def test_failure_counts_only_when_its_own_execution_is_in_the_denominator(
+    tmp_path: Path, failed: tuple[str, ...]
+) -> None:
+    # The run's history entry is in the denominator, but it does not count this failed execution.
+    _generate_history(tmp_path, NOW, failed=failed)
+    evidence = _evidence(tmp_path, _record(false_signal="confirmed"))
+
+    metrics = _publish(
+        tmp_path, [_failure()], NOW + timedelta(hours=1), evidence=evidence, evidence_state="loaded"
+    )
+
+    rate = metrics["confirmed_false_failure_rate"]
+    assert (rate["status"], rate["confirmed"], rate["executions"]) == (INSUFFICIENT, 0, 50)
+    assert rate["outside_denominator"] == 1
+    stored = (tmp_path / "site" / "dashboard-history" / "nightly" / FAILURE_EVENTS_FILE).read_text(
+        encoding="utf-8"
+    )
+    assert "history_uuid" not in stored
+
+
+def test_a_stored_link_to_an_execution_missing_from_the_entry_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    entry_uuid = _generate_history(tmp_path, NOW, failed=("other-0",))
+    events, _ = failure_events("nightly", [_failure()])
+    event = {k: v for k, v in events[0].items() if k != "result_id"}
+    upsert_failure_events(
+        tmp_path / "site" / "dashboard-history" / "nightly" / FAILURE_EVENTS_FILE,
+        [{**event, "history_uuid": entry_uuid, "history_result_id": _md5("f00-0")}],
+    )
+    evidence = _evidence(tmp_path, _record(false_signal="confirmed"))
+
+    metrics = _publish(
+        tmp_path, [], NOW + timedelta(hours=1), evidence=evidence, evidence_state="loaded"
+    )
+
+    rate = metrics["confirmed_false_failure_rate"]
+    assert (rate["confirmed"], rate["assessed"], rate["outside_denominator"]) == (0, 0, 1)
 
 
 def test_invalid_evidence_is_treated_as_unavailable(tmp_path: Path) -> None:
