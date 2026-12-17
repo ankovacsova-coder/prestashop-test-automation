@@ -22,6 +22,11 @@ Short reminders only; the wording in the strategy's home section prevails.
 - **R-PAR:** isolated browser context per test, explicit `/en/` or `/cs/`; UI serial by default; API parallel with at most 4 workers; dedicated account never used concurrently.
 - **R-REP / R-EVID:** reporting values come from the reporting policy; only sanitized, allowlisted output is published; triage and maintenance records use the defined scripts and fields.
 - **R-ART:** recording artifacts are off by default; sensitive markers use `sensitive_artifacts_disabled`; no trace upload; never write secrets or personal data to results, titles, logs, or artifacts.
+## Skills and custom agents
+
+- `.github/skills/add-test/SKILL.md` – procedure for adding a new test under these rules.
+- `.github/agents/ci-triage.agent.md` – read-only agent that proposes a first triage decision (R-EVID-01) from local sanitized CI output; the tester records the decision herself.
+
 ## Git and GitHub
 
 - Never run `gh` and never use GitHub tools (e.g. `create_pull_request`, `create_issue`, GitHub MCP tools).
