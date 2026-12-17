@@ -1,0 +1,84 @@
+name: Finish test job
+description: >-
+  Shared end of every test job in tests.yml (6.1, R-REP-01, R-ART-09): the job summary and the
+  artifact uploads. Every upload runs only when the reporting policy step and the leak gate of the
+  job succeeded; retention comes only from the policy outputs that the job passes in. Call it with
+  `if: always()` after the leak gate.
+inputs:
+  policy_outcome:
+    description: Outcome of the job's reporting policy step (steps.policy.outcome).
+    required: true
+  leak_gate_outcome:
+    description: Outcome of the job's leak gate step (steps.leakcheck.outcome).
+    required: true
+  metadata_retention_days:
+    description: steps.policy.outputs.metadata_retention_days
+    required: true
+  detailed_artifact_retention_days:
+    description: steps.policy.outputs.detailed_artifact_retention_days
+    required: true
+  detailed_report:
+    description: >-
+      full (HTML report and failure artifacts), html (HTML report only, R-ART-02), or none (no
+      detailed report, R-STATE-06).
+    required: false
+    default: full
+runs:
+  using: composite
+  steps:
+    - name: Check inputs
+      if: ${{ always() }}
+      shell: bash
+      env:
+        DETAILED_REPORT: ${{ inputs.detailed_report }}
+      run: |
+        case "$DETAILED_REPORT" in
+          full|html|none) ;;
+          *) echo "detailed_report must be full, html, or none" >&2; exit 1 ;;
+        esac
+    - name: Job summary
+      if: ${{ always() }}
+      shell: bash
+      env:
+        LEAK_GATE_OUTCOME: ${{ inputs.leak_gate_outcome }}
+      run: python -m scripts.write_job_summary
+    - name: Upload raw Allure results
+      if: ${{ always() && inputs.policy_outcome == 'success' && inputs.leak_gate_outcome == 'success' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: raw-allure-results-${{ github.job }}
+        path: allure-results/
+        retention-days: ${{ inputs.detailed_artifact_retention_days }}
+        if-no-files-found: ignore
+    - name: Upload JUnit and run metadata
+      # retry-first-attempt/ exists only after the infrastructure retry wrapper retried a run;
+      # jobs that call pytest directly (R-STATE-06) never create it.
+      if: ${{ always() && inputs.policy_outcome == 'success' && inputs.leak_gate_outcome == 'success' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: junit-metadata-${{ github.job }}
+        path: |
+          test-results/junit.xml
+          test-results/run-metadata.json
+          retry-first-attempt/junit.xml
+        retention-days: ${{ inputs.metadata_retention_days }}
+        if-no-files-found: ignore
+    - name: Upload detailed report
+      if: ${{ always() && inputs.detailed_report == 'full' && inputs.policy_outcome == 'success' && inputs.leak_gate_outcome == 'success' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: detailed-report-${{ github.job }}
+        path: |
+          test-results/report.html
+          test-results/artifacts/
+        retention-days: ${{ inputs.detailed_artifact_retention_days }}
+        if-no-files-found: ignore
+    - name: Upload HTML report
+      # The policy keeps no failure artifacts for this suite (R-ART-02): HTML report only.
+      if: ${{ always() && inputs.detailed_report == 'html' && inputs.policy_outcome == 'success' && inputs.leak_gate_outcome == 'success' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: detailed-report-${{ github.job }}
+        path: test-results/report.html
+        retention-days: ${{ inputs.detailed_artifact_retention_days }}
+        if-no-files-found: ignore

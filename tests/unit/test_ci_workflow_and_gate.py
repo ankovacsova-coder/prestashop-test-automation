@@ -244,6 +244,21 @@ def test_strict_gate_passes_a_clean_folder(tmp_path: Path) -> None:
 
 RAW = WORKFLOW.read_text(encoding="utf-8")
 TEXT = "\n".join(line for line in RAW.splitlines() if not line.lstrip().startswith("#")) + "\n"
+ACTIONS_DIR = PROJECT_ROOT / ".github" / "actions"
+ACTION_RAW = {
+    path.parent.name: path.read_text(encoding="utf-8")
+    for path in sorted(ACTIONS_DIR.glob("*/action.yml"))
+}
+ACTION_TEXT = {
+    name: "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#")) + "\n"
+    for name, raw in ACTION_RAW.items()
+}
+FINISH = ACTION_TEXT["finish-test-job"]
+PREPARE = ACTION_TEXT["prepare-test-job"]
+
+
+def _action_steps(text: str) -> list[str]:
+    return text.split("\n    - ")[1:]
 
 
 def _jobs() -> dict[str, str]:
@@ -275,14 +290,15 @@ def test_default_permissions_are_read_only() -> None:
 
 
 def test_forbidden_constructs_are_absent() -> None:
-    for forbidden in (
-        "pull_request_target",
-        "continue-on-error",
-        "environment:",
-        "toJSON(secrets)",
-    ):
-        assert forbidden not in TEXT
-    assert "secrets: inherit" not in TEXT
+    for text in (TEXT, *ACTION_TEXT.values()):
+        for forbidden in (
+            "pull_request_target",
+            "continue-on-error",
+            "environment:",
+            "toJSON(secrets)",
+        ):
+            assert forbidden not in text
+        assert "secrets: inherit" not in text
 
 
 def test_timeouts_match_the_strategy() -> None:
@@ -319,19 +335,80 @@ def test_pr_smoke_is_not_run_for_forks() -> None:
 
 
 def test_retention_always_comes_from_the_policy() -> None:
-    assert "retention-days:" in TEXT
-    for match in re.finditer(r"retention-days: (\$\{\{ [\w.]+ \}\}|\S+)", TEXT):
-        assert match.group(1).startswith("${{ steps.policy.outputs."), match.group(0)
+    assert "retention-days:" not in TEXT
+    retention = re.findall(r"retention-days: (\S+(?: \S+ \}\})?)", FINISH)
+    assert retention
+    for value in retention:
+        assert value in (
+            "${{ inputs.metadata_retention_days }}",
+            "${{ inputs.detailed_artifact_retention_days }}",
+        ), value
+    for name in TEST_JOBS:
+        finish = _finish_step(_jobs()[name])
+        for output in ("metadata_retention_days", "detailed_artifact_retention_days"):
+            assert f"{output}: ${{{{ steps.policy.outputs.{output} }}}}" in finish, name
 
 
-def test_every_upload_is_gated_by_the_leak_gate() -> None:
-    for name, body in _jobs().items():
-        if "upload-artifact" not in body:
-            continue
+def test_every_upload_is_gated_by_the_policy_and_the_leak_gate() -> None:
+    assert "upload-artifact" not in TEXT.split("\n  publish-dashboard:\n", 1)[0]
+    uploads = [s for s in _action_steps(FINISH) if "upload-artifact" in s]
+    assert len(uploads) == 4
+    for step in uploads:
+        assert "always() && " in step
+        assert "inputs.policy_outcome == 'success'" in step
+        assert "inputs.leak_gate_outcome == 'success'" in step
+    for name in TEST_JOBS:
+        body = _jobs()[name]
         assert "id: leakcheck" in body, name
-        for step in body.split("      - ")[1:]:
-            if "upload-artifact" in step:
-                assert "steps.leakcheck.outcome == 'success'" in step, name
+        assert "id: policy" in body, name
+        finish = _finish_step(body)
+        assert "policy_outcome: ${{ steps.policy.outcome }}" in finish, name
+        assert "leak_gate_outcome: ${{ steps.leakcheck.outcome }}" in finish, name
+
+
+def _finish_step(body: str) -> str:
+    finishes = [s for s in _steps(body) if "uses: ./.github/actions/finish-test-job" in s]
+    assert len(finishes) == 1
+    return finishes[0]
+
+
+def test_every_test_job_uses_the_shared_actions_and_finishes_last() -> None:
+    jobs = _jobs()
+    chromium_jobs = set(TEST_JOBS) - {"nightly-api", "diagnostic"}
+    for name in TEST_JOBS:
+        steps = _steps(jobs[name])
+        prepares = [s for s in steps if "uses: ./.github/actions/prepare-test-job" in s]
+        assert len(prepares) == 1, name
+        assert ("browser: chromium" in prepares[0]) == (name in chromium_jobs), name
+        assert steps[1].startswith("uses: actions/checkout@"), name
+        assert steps[2] == prepares[0], name
+        assert steps[-1] == _finish_step(jobs[name]), name
+        assert steps[-1].startswith("name: Finish test job\n        if: ${{ always() }}\n"), name
+        for step_name in ("name: Run tests", "name: Leak gate", "name: Reporting policy"):
+            assert sum(s.startswith(step_name) for s in steps) == 1, (name, step_name)
+    diagnostic = _steps(jobs["diagnostic"])
+    names = [s.split("\n", 1)[0] for s in diagnostic]
+    assert names.index("name: Validate inputs") < names.index("name: Install browser")
+
+
+def test_shared_actions_never_receive_secrets() -> None:
+    assert set(ACTION_TEXT) == {"prepare-test-job", "finish-test-job"}
+    for name, text in ACTION_TEXT.items():
+        assert "using: composite" in text, name
+        assert "secrets." not in text, name
+        assert "GITHUB_TOKEN" not in text, name
+        assert "github.token" not in text, name
+    for name in TEST_JOBS:
+        for step in _steps(_jobs()[name]):
+            if "uses: ./.github/actions/" in step:
+                assert "secrets." not in step, name
+
+
+def test_shared_actions_pass_inputs_to_shell_only_through_env() -> None:
+    for name, text in ACTION_TEXT.items():
+        for step in _action_steps(text):
+            run = step.split("run:", 1)[1] if "run:" in step else ""
+            assert "${{" not in run, name
 
 
 def test_raw_result_directories_are_only_uploaded_after_the_gate() -> None:
@@ -495,18 +572,25 @@ def test_suite_marker_expressions_match_the_strategy() -> None:
 
 
 def test_every_action_is_pinned_to_a_full_sha() -> None:
-    uses = re.findall(r"^\s*(?:- )?uses:\s*(\S+)", TEXT, re.MULTILINE)
-    assert uses
-    for reference in uses:
-        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", reference), reference
-    commented = re.findall(r"^\s*(?:- )?uses:\s*\S+\s+# v\d+\.\d+\.\d+$", RAW, re.MULTILINE)
-    assert len(commented) == len(uses)
+    local = {f"./.github/actions/{name}" for name in ACTION_TEXT}
+    total = 0
+    for text, raw in ((TEXT, RAW), *((ACTION_TEXT[n], ACTION_RAW[n]) for n in ACTION_TEXT)):
+        uses = [u for u in re.findall(r"^\s*(?:- )?uses:\s*(\S+)", text, re.MULTILINE)]
+        remote = [u for u in uses if u not in local]
+        total += len(remote)
+        for reference in remote:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", reference), reference
+        commented = re.findall(r"^\s*(?:- )?uses:\s*\S+\s+# v\d+\.\d+\.\d+$", raw, re.MULTILINE)
+        assert len(commented) == len(remote)
+    assert total
 
 
 def test_summary_step_receives_the_leak_gate_outcome() -> None:
-    for name, body in _jobs().items():
-        if "write_job_summary" in body:
-            assert "LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}" in body, name
+    assert "write_job_summary" not in TEXT
+    summary_step = next(s for s in _action_steps(FINISH) if s.startswith("name: Job summary"))
+    assert "if: ${{ always() }}" in summary_step
+    assert "LEAK_GATE_OUTCOME: ${{ inputs.leak_gate_outcome }}" in summary_step
+    assert "python -m scripts.write_job_summary" in summary_step
 
 
 def test_python_range_matches_the_ci_version() -> None:
@@ -687,11 +771,31 @@ def test_order_job_publishes_no_failure_artifacts() -> None:
     body = _jobs()["order_confirmation"]
     for forbidden in ("test-results/artifacts/", "report.html", "detailed-report"):
         assert forbidden not in body, forbidden
-    uploads = [s for s in _steps(body) if "upload-artifact" in s]
-    assert [re.search(r"name: (\S+)-\$\{\{ github.job \}\}", s).group(1) for s in uploads] == [  # type: ignore[union-attr]
-        "raw-allure-results",
-        "junit-metadata",
-    ]
+    assert "          detailed_report: none\n" in _finish_step(body)
+    uploads = {s.split("\n", 1)[0]: s for s in _action_steps(FINISH) if "upload-artifact" in s}
+    for name, step in uploads.items():
+        if "detailed-report" in step:
+            assert "inputs.detailed_report == '" in step, name
+            assert "inputs.detailed_report == 'none'" not in step, name
+        else:
+            assert "inputs.detailed_report" not in step, name
+    assert sorted(
+        re.search(r"name: (\S+)-\$\{\{ github.job \}\}", s).group(1)  # type: ignore[union-attr]
+        for s in uploads.values()
+        if "inputs.detailed_report" not in s
+    ) == ["junit-metadata", "raw-allure-results"]
+
+
+def test_detailed_report_scope_per_job() -> None:
+    jobs = _jobs()
+    expected = {"scheduled_registration": "html", "order_confirmation": "none"}
+    for name in TEST_JOBS:
+        finish = _finish_step(jobs[name])
+        found = re.search(r"^          detailed_report: (\S+)$", finish, re.MULTILINE)
+        assert (found.group(1) if found else "full") == expected.get(name, "full"), name
+    html = next(s for s in _action_steps(FINISH) if s.startswith("name: Upload HTML report"))
+    assert "test-results/artifacts/" not in html
+    assert "inputs.detailed_report == 'html'" in html
 
 
 def test_only_a_confirmed_pre_submission_dispatch_starts_the_order_job() -> None:

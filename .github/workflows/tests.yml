@@ -105,15 +105,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite pr_smoke
@@ -130,40 +124,14 @@ jobs:
         env:
           PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
         run: python -m scripts.check_run_outputs
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   nightly-api:
     if: >-
@@ -181,13 +149,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
+      - uses: ./.github/actions/prepare-test-job
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite nightly
@@ -206,40 +168,14 @@ jobs:
         env:
           PRESTASHOP_READ_API_KEY: ${{ secrets.PRESTASHOP_READ_API_KEY }}
         run: python -m scripts.check_run_outputs
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   nightly-ui:
     if: >-
@@ -261,15 +197,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite nightly
@@ -292,40 +222,14 @@ jobs:
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         # Guest checkout emails (ps-guest-) are redacted in-process; any match fails the gate.
         run: python -m scripts.check_run_outputs --forbid-generated-identifiers
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   quarantine:
     # Runs after nightly as a separate, visible job that blocks nothing (5.1, R-RETRY-05).
@@ -351,15 +255,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite quarantine
@@ -381,40 +279,14 @@ jobs:
           STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         run: python -m scripts.check_run_outputs
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   diagnostic:
     # The marker expression and browser reach shell and pytest only through environment
@@ -437,13 +309,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
+      - uses: ./.github/actions/prepare-test-job
       - name: Validate inputs
         run: python -m scripts.check_marker_expression
       - name: Install browser
@@ -470,40 +336,14 @@ jobs:
           STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         run: python -m scripts.check_run_outputs
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   pre_submission-critical:
     # Critical (p1) tests only; order confirmation runs in its own job afterwards (R-STATE-03).
@@ -524,15 +364,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite pre_submission
@@ -554,40 +388,14 @@ jobs:
           STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         run: python -m scripts.check_run_outputs
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-            retry-first-attempt/junit.xml
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: |
-            test-results/report.html
-            test-results/artifacts/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
 
   scheduled_registration:
     # Controlled registration exception (R-STATE-02, R-STATE-04, R-STATE-05). Started only by the
@@ -612,15 +420,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite scheduled_registration
@@ -633,38 +435,15 @@ jobs:
         # No secrets in this job: the generated registration email (ps-reg-) is redacted
         # in-process, so any match fails the gate.
         run: python -m scripts.check_run_outputs --forbid-generated-identifiers
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload detailed report
-        # The policy keeps no failure artifacts for this suite (R-ART-02): HTML report only.
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: detailed-report-${{ github.job }}
-          path: test-results/report.html
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          detailed_report: html
 
   order_confirmation:
     # Controlled order exception (R-STATE-03..06). Only a pre_submission dispatch with
@@ -695,15 +474,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+      - uses: ./.github/actions/prepare-test-job
         with:
-          python-version-file: pyproject.toml
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
-        run: python -m pip install -e ".[dev]"
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+          browser: chromium
       - name: Reporting policy
         id: policy
         run: python -m scripts.export_reporting_policy --suite pre_submission
@@ -722,30 +495,15 @@ jobs:
           STANDARD_CUSTOMER_EMAIL: ${{ secrets.STANDARD_CUSTOMER_EMAIL }}
           STANDARD_CUSTOMER_PASSWORD: ${{ secrets.STANDARD_CUSTOMER_PASSWORD }}
         run: python -m scripts.check_run_outputs --forbid-generated-identifiers
-      - name: Job summary
+      - name: Finish test job
         if: ${{ always() }}
-        env:
-          LEAK_GATE_OUTCOME: ${{ steps.leakcheck.outcome }}
-        run: python -m scripts.write_job_summary
-      - name: Upload raw Allure results
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        uses: ./.github/actions/finish-test-job
         with:
-          name: raw-allure-results-${{ github.job }}
-          path: allure-results/
-          retention-days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
-          if-no-files-found: ignore
-      - name: Upload JUnit and run metadata
-        # No detailed report and no failure artifacts for this job (R-STATE-06).
-        if: ${{ always() && steps.policy.outcome == 'success' && steps.leakcheck.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: junit-metadata-${{ github.job }}
-          path: |
-            test-results/junit.xml
-            test-results/run-metadata.json
-          retention-days: ${{ steps.policy.outputs.metadata_retention_days }}
-          if-no-files-found: ignore
+          policy_outcome: ${{ steps.policy.outcome }}
+          leak_gate_outcome: ${{ steps.leakcheck.outcome }}
+          metadata_retention_days: ${{ steps.policy.outputs.metadata_retention_days }}
+          detailed_artifact_retention_days: ${{ steps.policy.outputs.detailed_artifact_retention_days }}
+          detailed_report: none
 
   publish-dashboard:
     # Allure Report 3 dashboard on gh-pages (6.1-6.3, R-REP-02, R-REP-03). Runs after the test
