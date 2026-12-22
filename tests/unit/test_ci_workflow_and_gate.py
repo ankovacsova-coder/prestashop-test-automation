@@ -426,7 +426,7 @@ def test_triggers() -> None:
     header = TEXT.split("\njobs:\n", 1)[0]
     for trigger in ("pull_request:", "push:", "schedule:", "workflow_dispatch:"):
         assert trigger in header
-    assert re.findall(r"cron: '([^']+)'", header) == [NIGHTLY_CRON, REGISTRATION_CRON]
+    assert re.findall(r"cron: '([^']+)'", header) == [NIGHTLY_CRON]
 
 
 def test_ui_is_serial_and_api_parallelism_is_capped() -> None:
@@ -536,7 +536,7 @@ def _started_jobs(
     }
 
 
-def test_the_weekly_cron_starts_only_registration_and_its_dashboard_record() -> None:
+def test_a_registration_schedule_event_selects_only_registration_and_its_dashboard_record() -> None:
     assert _started_jobs("schedule", REGISTRATION_CRON) == {
         "scheduled_registration",
         "publish-dashboard",

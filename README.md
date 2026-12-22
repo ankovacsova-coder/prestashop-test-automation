@@ -108,7 +108,7 @@ carry no markers. Details: section 4.4 of the strategy.
 | `pr_smoke` | every pull request, manual | `smoke and not quarantine` |
 | `nightly` | daily 01:00 UTC | `(smoke or regression) and not quarantine` |
 | `quarantine` | nightly, separate job | `quarantine` |
-| `scheduled_registration` | weekly | `registration` |
+| `scheduled_registration` | weekly cron removed after submission (R-STATE-02) | `registration` |
 | `pre_submission` | manual | `p1` tests; the order-confirmation test only with `confirm_order=true` |
 | `diagnostic` | manual | marker expression from the input, never registration or order confirmation |
 
@@ -147,7 +147,7 @@ Details: chapters 5 and 6 of the [strategy](./docs/test-automation-strategy-pres
   maintenance cost. A metric without usable data shows "insufficient data", never 0.
 - **Data source and flow:**
   1. Test jobs upload raw Allure results as CI artifacts.
-  2. The `publish-dashboard` job (after PR, nightly, registration and non-diagnostic manual runs)
+  2. The `publish-dashboard` job (after PR, nightly and non-diagnostic manual runs)
      sanitizes them with a fail-closed allowlist (`scripts/sanitize_allure_results.py`), restores
      the history from `gh-pages`, runs `allure generate` per suite and prunes old history.
   3. It reads triage decisions from `triage-records.jsonl` on the `evidence` branch (written by

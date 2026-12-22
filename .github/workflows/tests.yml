@@ -9,12 +9,8 @@ on:
   push:
     branches: [main]
   schedule:
-    # Nightly suites. Each scheduled job checks github.event.schedule, so a cron starts only its
-    # own jobs.
+    # Nightly suites only. The weekly registration schedule was removed after submission (R-STATE-02).
     - cron: '0 1 * * *'
-    # scheduled_registration only, Monday 06:00 UTC (R-STATE-02). The project author removes this
-    # entry after the project is submitted. It is never offered as a workflow_dispatch suite.
-    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       suite:
@@ -509,7 +505,6 @@ jobs:
     # Allure Report 3 dashboard on gh-pages (6.1-6.3, R-REP-02, R-REP-03). Runs after the test
     # jobs even when they fail; never for the diagnostic suite (its results are not published)
     # and never for fork pull requests. Only sanitized, allowlisted content is published.
-    # Both crons publish: the nightly suites and the separate scheduled_registration record.
     # pre_submission-critical and order_confirmation form one pre_submission record; publication
     # also runs when order_confirmation was skipped.
     needs: [pr_smoke, nightly-api, nightly-ui, quarantine, pre_submission-critical, order_confirmation, scheduled_registration]
